@@ -1534,6 +1534,11 @@
       this.nodeRenderer = options.nodeRenderer || null;
       this.nodeTemplate = options.nodeTemplate || null;
       this.linkRenderer = options.linkRenderer || null;
+      this.linkLabelRenderer = options.linkLabelRenderer || null;
+      this.arrows = options.arrows || false;
+      this.curveParallel = options.curveParallel !== false;
+      this.curveStep = options.curveStep ?? 22;
+      this.endGap = options.endGap ?? this.nodeRadius + 7;
       this.graph = null;
       this.layout = null;
       this._nodeEls = new Map;
@@ -1548,13 +1553,34 @@
     _mount() {
       this.svg = this._el("svg");
       this.setSize(this.width, this.height);
+      this._defs();
       this.linkLayer = this._el("g");
       this.linkLayer.setAttribute("class", "gjs-links");
+      this.linkLabelLayer = this._el("g");
+      this.linkLabelLayer.setAttribute("class", "gjs-link-labels");
       this.nodeLayer = this._el("g");
       this.nodeLayer.setAttribute("class", "gjs-nodes");
       this.svg.appendChild(this.linkLayer);
+      this.svg.appendChild(this.linkLabelLayer);
       this.svg.appendChild(this.nodeLayer);
       this.container.appendChild(this.svg);
+    }
+    _defs() {
+      const defs = this._el("defs");
+      const marker = this._el("marker");
+      marker.setAttribute("id", "gjs-arrow");
+      marker.setAttribute("viewBox", "0 0 10 10");
+      marker.setAttribute("refX", "9");
+      marker.setAttribute("refY", "5");
+      marker.setAttribute("markerWidth", "7");
+      marker.setAttribute("markerHeight", "7");
+      marker.setAttribute("orient", "auto-start-reverse");
+      const p = this._el("path");
+      p.setAttribute("d", "M0,0 L10,5 L0,10 z");
+      p.setAttribute("fill", "context-stroke");
+      marker.appendChild(p);
+      defs.appendChild(marker);
+      this.svg.appendChild(defs);
     }
     setSize(width, height) {
       this.width = width;
@@ -1590,6 +1616,14 @@
       }
       return this;
     }
+    setLinkLabelRenderer(fn) {
+      this.linkLabelRenderer = fn;
+      if (this.graph) {
+        this._build();
+        this._position();
+      }
+      return this;
+    }
     render(graph, layout) {
       if (this.layout && this.layout.off) {
         this.layout.off("tick", this._onTick);
@@ -1609,17 +1643,39 @@
       if (!this.doc || !this.graph)
         return;
       this.linkLayer.textContent = "";
+      this.linkLabelLayer.textContent = "";
       this._linkEls = [];
-      for (const link of this.graph.linkList || []) {
-        const el = this._el("line");
+      const links = this.graph.linkList || [];
+      const pairKey = (l) => l.source.id < l.target.id ? l.source.id + "\x00" + l.target.id : l.target.id + "\x00" + l.source.id;
+      const totals = new Map;
+      for (const l of links)
+        totals.set(pairKey(l), (totals.get(pairKey(l)) || 0) + 1);
+      const seen = new Map;
+      for (const link of links) {
+        const el = this._el("path");
+        el.setAttribute("fill", "none");
         el.setAttribute("stroke", link.color || this.linkColor);
         el.setAttribute("stroke-width", link.width || 1.5);
         if (link.dashArray)
           el.setAttribute("stroke-dasharray", link.dashArray);
+        const key = pairKey(link);
+        const idx = seen.get(key) || 0;
+        seen.set(key, idx + 1);
+        const n = totals.get(key);
+        const curve = this.curveParallel && n > 1 ? this.curveStep * (idx - (n - 1) / 2) : 0;
+        const arrow = !!(this.arrows || link.arrow);
+        if (arrow)
+          el.setAttribute("marker-end", "url(#gjs-arrow)");
         if (this.linkRenderer)
           this.linkRenderer(link, el);
         this.linkLayer.appendChild(el);
-        this._linkEls.push({ link, el });
+        let label = null;
+        if (this.linkLabelRenderer) {
+          const txt = this.linkLabelRenderer(link);
+          if (txt != null && txt !== "")
+            label = this._makeLinkLabel(String(txt));
+        }
+        this._linkEls.push({ link, el, curve, arrow, label });
       }
       this.nodeLayer.textContent = "";
       this._nodeEls = new Map;
@@ -1727,14 +1783,57 @@
       t.textContent = node.data && node.data.name || String(node.id);
       g.appendChild(t);
     }
+    _makeLinkLabel(text) {
+      const g = this._el("g");
+      g.setAttribute("class", "gjs-link-label");
+      const w = text.length * 6.2 + 10;
+      const rect = this._el("rect");
+      rect.setAttribute("x", -w / 2);
+      rect.setAttribute("y", -8);
+      rect.setAttribute("width", w);
+      rect.setAttribute("height", 16);
+      rect.setAttribute("rx", 8);
+      rect.setAttribute("fill", "#ffffff");
+      rect.setAttribute("stroke", "#d0d7de");
+      const t = this._el("text");
+      t.setAttribute("text-anchor", "middle");
+      t.setAttribute("dy", "3.5");
+      t.setAttribute("font-size", "10");
+      t.setAttribute("fill", this.labelColor);
+      t.textContent = text;
+      g.appendChild(rect);
+      g.appendChild(t);
+      this.linkLabelLayer.appendChild(g);
+      return g;
+    }
     _position() {
       if (!this.doc || !this.graph)
         return;
-      for (const { link, el } of this._linkEls) {
-        el.setAttribute("x1", link.source.x);
-        el.setAttribute("y1", link.source.y);
-        el.setAttribute("x2", link.target.x);
-        el.setAttribute("y2", link.target.y);
+      for (const item of this._linkEls) {
+        const { link, el, curve, arrow, label } = item;
+        let x1 = link.source.x, y1 = link.source.y, x2 = link.target.x, y2 = link.target.y;
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+        if (arrow) {
+          const gap = Math.min(this.endGap, len * 0.5);
+          x2 -= dx / len * gap;
+          y2 -= dy / len * gap;
+        }
+        let d, lx, ly;
+        if (curve) {
+          const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+          const nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+          const cx = mx + nx * curve, cy = my + ny * curve;
+          d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
+          lx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+          ly = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+        } else {
+          d = `M ${x1} ${y1} L ${x2} ${y2}`;
+          lx = (x1 + x2) / 2;
+          ly = (y1 + y2) / 2;
+        }
+        el.setAttribute("d", d);
+        if (label)
+          label.setAttribute("transform", `translate(${lx}, ${ly})`);
       }
       for (const node of this.graph.getNodes()) {
         const g = this._nodeEls.get(node.id);

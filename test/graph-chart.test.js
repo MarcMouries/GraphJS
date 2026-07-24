@@ -53,25 +53,25 @@ describe("GraphChart — SVG rendering", () => {
 		expect(svg.querySelectorAll("g").some((g) => g.getAttribute("class") === "gjs-nodes")).toBe(true);
 	});
 
-	test("draws one <g> per node and one <line> per link (defaults)", () => {
+	const linksLayer = (svg) => svg.querySelectorAll("g").find((g) => g.getAttribute("class") === "gjs-links");
+
+	test("draws one <g> per node and one <path> per link (defaults)", () => {
 		chart.render(graph);
 		const svg = container.children[0];
 		expect(svg.querySelectorAll("g").filter((g) => g.getAttribute("class") === "gjs-node")).toHaveLength(2);
-		expect(svg.querySelectorAll("line")).toHaveLength(1);
+		expect(linksLayer(svg).querySelectorAll("path")).toHaveLength(1);
 		// default node = circle + label
 		expect(svg.querySelectorAll("circle")).toHaveLength(2);
 		const labels = svg.querySelectorAll("text").map((t) => t.textContent).sort();
 		expect(labels).toEqual(["Ana", "Ben"]);
 	});
 
-	test("positions nodes (transform) and link endpoints from layout coords", () => {
+	test("positions nodes (transform) and the link path from layout coords", () => {
 		graph.getNode("a").x = 10; graph.getNode("a").y = 20;
 		graph.getNode("b").x = 110; graph.getNode("b").y = 120;
 		chart.render(graph);
 		expect(chart.nodeElement("a").getAttribute("transform")).toBe("translate(10, 20)");
-		const line = container.children[0].querySelectorAll("line")[0];
-		expect([line.getAttribute("x1"), line.getAttribute("y1"), line.getAttribute("x2"), line.getAttribute("y2")])
-			.toEqual(["10", "20", "110", "120"]);
+		expect(linksLayer(container.children[0]).children[0].getAttribute("d")).toBe("M 10 20 L 110 120");
 	});
 
 	test("re-positions on every layout tick", () => {
@@ -96,8 +96,42 @@ describe("GraphChart — SVG rendering", () => {
 		// custom renderer returned a string → set as innerHTML; no default circles
 		expect(svg.querySelectorAll("circle")).toHaveLength(0);
 		expect(chart.nodeElement("a").innerHTML).toContain('data-name="Ana"');
-		expect(svg.querySelectorAll("line")[0].getAttribute("stroke")).toBe("#e00");
+		expect(linksLayer(svg).children[0].getAttribute("stroke")).toBe("#e00");
 		expect(linkStyled).toBe(1);
+	});
+
+	test("setLinkLabelRenderer draws a pill + text at the link midpoint", () => {
+		graph.getNode("a").x = 0; graph.getNode("a").y = 0;
+		graph.getNode("b").x = 100; graph.getNode("b").y = 0;
+		chart.setLinkLabelRenderer((link) => link.type).render(graph);
+		const svg = container.children[0];
+		const labelLayer = svg.querySelectorAll("g").find((g) => g.getAttribute("class") === "gjs-link-labels");
+		expect(labelLayer.children).toHaveLength(1);
+		const labelG = labelLayer.children[0];
+		expect(labelG.querySelectorAll("rect")).toHaveLength(1); // background pill
+		expect(labelG.querySelectorAll("text")[0].textContent).toBe("family");
+		expect(labelG.getAttribute("transform")).toBe("translate(50, 0)"); // midpoint
+	});
+
+	test("parallel edges (same node pair) curve apart", () => {
+		const g = new Graph();
+		g.loadJSON({ nodes: [{ id: "a" }, { id: "b" }], edges: [{ source: "a", target: "b" }, { source: "b", target: "a" }] });
+		expect(g.linkList).toHaveLength(2);
+		g.getNode("a").x = 0; g.getNode("a").y = 0; g.getNode("b").x = 100; g.getNode("b").y = 0;
+		const cont = makeElement("div");
+		new GraphChart(cont, { document: fakeDoc }).render(g);
+		const ds = linksLayer(cont.children[0]).children.map((p) => p.getAttribute("d"));
+		expect(ds.every((d) => d.includes("Q"))).toBe(true); // both curved
+		expect(ds[0]).not.toBe(ds[1]); // opposite offsets
+	});
+
+	test("arrows option adds a marker in <defs> and marker-end on links", () => {
+		const cont = makeElement("div");
+		const c = new GraphChart(cont, { document: fakeDoc, arrows: true });
+		c.render(graph);
+		const svg = cont.children[0];
+		expect(svg.querySelectorAll("marker").some((m) => m.getAttribute("id") === "gjs-arrow")).toBe(true);
+		expect(linksLayer(svg).children[0].getAttribute("marker-end")).toBe("url(#gjs-arrow)");
 	});
 
 	test("setNodeTemplate builds a rect shape from a spec (no default circle)", () => {

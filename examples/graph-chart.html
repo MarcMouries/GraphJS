@@ -107,7 +107,7 @@ const layout = new ForceDirected(graph, {
   center: { x: 0, y: 0 }, linkDistance: 120, repulsion: 6500, gravity: 0.06, collisionRadius: 30,
 });
 
-const chart = new GraphChart(stage, { nodeRadius: 15 });
+const chart = new GraphChart(stage, { nodeRadius: 15, arrows: true });
 
 // Custom renderers — a coloured node with a bold label, and links dimmed except
 // the cross-cluster "bridge" edges.
@@ -135,6 +135,8 @@ function applyRenderers() {
   chart.setNodeRenderer(m === "Custom circles" ? customNode : null);
   chart.setNodeTemplate(m === "Template cards" ? cardTemplate : null);
   chart.setLinkRenderer(m === "Default" ? null : customLink);
+  // label the cross-cluster "bridge" edges (Slice 3: link labels)
+  chart.setLinkLabelRenderer(m === "Default" ? null : (link) => (link.type === "bridge" ? "bridge" : ""));
   toggleBtn.textContent = "View: " + m;
 }
 

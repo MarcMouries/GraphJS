@@ -1,0 +1,21 @@
+name: CI
+
+# Test + build on every push and PR. (Publishing is done manually with
+# `bun publish`; this workflow deliberately does NOT publish — see the release
+# notes / CHANGELOG for the publish steps.)
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install
+      - run: bun test
+      - run: bun run build

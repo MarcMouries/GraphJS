@@ -4,6 +4,41 @@ All notable changes to **GraphJS** are documented here. This project adheres to
 [Keep a Changelog](https://keepachangelog.com/) and
 [Semantic Versioning](https://semver.org/).
 
+## [0.0.7] — 2026-07-24
+
+A **reusable renderer**, graph mutation, and a viewport constraint. No breaking
+changes.
+
+### Added
+
+- **`GraphChart` — an SVG renderer** (`import { GraphChart } from "graphjs"`).
+  Mounts an `<svg>` into a container, binds to a layout via `render(graph, layout)`,
+  and repositions nodes + links on every `tick`. Customisation:
+  - `setNodeRenderer((node, g) => htmlString | void)` — imperative;
+  - `setNodeTemplate((node) => spec)` — declarative shapes (`rect`/`circle`/
+    `hexagon`/`diamond`) or an HTML card via `<foreignObject>`;
+  - `setLinkRenderer((link, pathEl) => void)` and
+    `setLinkLabelRenderer((link) => string)` (labels with a background pill);
+  - **curved parallel edges** (edges sharing a node pair fan apart), **arrowheads**
+    (`arrows` option / per-link `link.arrow`, via a `<defs>` marker), `setSize`,
+    `nodeElement(id)` (drag), `destroy`. DOM access is injectable for testing.
+- **`Graph` mutation API** — robust `removeNode` (also drops incident links,
+  adjacency, and parent/child refs) and `removeLink(source, target)`, plus bulk
+  `addNodes` / `addLinks` / `removeNodes` / `removeLinks`.
+- **`ForceDirected` bounding box** — `bounds: { minX, minY, maxX, maxY }` clamps
+  nodes into a box each tick (velocity zeroed at the wall; drags clamp too).
+
+### Changed
+
+- CI runs on **bun** (`.github/workflows/ci.yml`: `bun install` / `bun test` /
+  `bun run build` on push + PR, modern actions). Replaces the old npm/Node-16
+  publish-on-release workflow, which failed on this bun repo; publishing stays a
+  manual `bun publish`.
+
+### Notes
+
+- **81 tests** pass via `bun test` (adds GraphChart + graph-mutation suites).
+
 ## [0.0.6] — 2026-07-24
 
 Layout **correctness**, a much faster force simulation, and new generic
@@ -75,5 +110,6 @@ Initial published release.
   `dashArray`/`opacity`/`weight`/`data`), an `edges` alias in `loadJSON`, and
   `getNeighbors` / `getCentrality`.
 
+[0.0.7]: https://github.com/MarcMouries/GraphJS/releases/tag/v0.0.7
 [0.0.6]: https://github.com/MarcMouries/GraphJS/releases/tag/v0.0.6
 [0.0.5]: https://www.npmjs.com/package/graphjs/v/0.0.5
