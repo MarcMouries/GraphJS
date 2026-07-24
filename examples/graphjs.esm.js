@@ -995,196 +995,141 @@ var DEFAULTS3 = {
 class TreeLayout extends AbstractGraphLayout {
   constructor(tree, options) {
     super(tree);
-    this.lastNodeAtLevel = [];
     this.options = Object.assign({}, DEFAULTS3, options);
     options || (options = {});
     for (let i in DEFAULTS3) {
-      if (i in options) {
-        this[i] = options[i];
-      } else {
-        this[i] = DEFAULTS3[i];
-      }
+      this[i] = i in options ? options[i] : DEFAULTS3[i];
     }
-    if (this.levelSeparation < this.nodeHeight * 1.5) {
+    if (this.levelSeparation < this.nodeHeight * 1.5)
       this.levelSeparation = this.nodeHeight * 1.2;
-    }
-    if (this.siblingSpacing < this.nodeWidth * 0.5) {
+    if (this.siblingSpacing < this.nodeWidth * 0.5)
       this.siblingSpacing = this.nodeWidth * 0.5;
-    }
-    if (this.subtreeSeparation < this.nodeWidth * 0.3) {
+    if (this.subtreeSeparation < this.nodeWidth * 0.3)
       this.subtreeSeparation = this.nodeWidth * 0.3;
-    }
-    console.log("TreeLayout constructed.");
-    console.log(this);
-    const firstWalk = (node, level) => {
-      node.prelim = 0;
-      node.modifier = 0;
-      node.width = node.width || this.nodeWidth;
-      node.height = node.height || this.nodeHeight;
-      setNodeNeighbor(node, level);
-      let leftSibling = node.getLeftSibling();
-      if (node.isLeaf() || node.level == this.maximumDepth) {
-        if (leftSibling) {
-          node.prelim = leftSibling.prelim + this.siblingSpacing;
-          let meanNodeSize = getMeanNodeSize(node, leftSibling);
-          node.prelim += meanNodeSize;
-        } else {
-          node.prelim = 0;
+    const distance = () => this.nodeWidth + Math.max(this.siblingSpacing, this.subtreeSeparation);
+    const nextLeft = (v) => v.children && v.children.length ? v.children[0] : v._thread;
+    const nextRight = (v) => v.children && v.children.length ? v.children[v.children.length - 1] : v._thread;
+    const indexOf = (v) => v.parent ? v.parent.children.indexOf(v) : 0;
+    const ancestorOf = (vil, v, defaultAncestor) => {
+      const a = vil._ancestor;
+      return a && v.parent && a.parent === v.parent ? a : defaultAncestor;
+    };
+    const moveSubtree = (wm, wp, shift) => {
+      const subtrees = indexOf(wp) - indexOf(wm);
+      if (subtrees === 0)
+        return;
+      wp._change -= shift / subtrees;
+      wp._shift += shift;
+      wm._change += shift / subtrees;
+      wp._prelim += shift;
+      wp._mod += shift;
+    };
+    const executeShifts = (v) => {
+      let shift = 0, change = 0;
+      const children = v.children || [];
+      for (let i = children.length - 1;i >= 0; i--) {
+        const w = children[i];
+        w._prelim += shift;
+        w._mod += shift;
+        change += w._change;
+        shift += w._shift + change;
+      }
+    };
+    const apportion = (v, defaultAncestor) => {
+      const w = v.getLeftSibling();
+      if (!w)
+        return defaultAncestor;
+      let vir = v, vor = v, vil = w, vol = v.parent.children[0];
+      let sir = vir._mod, sor = vor._mod, sil = vil._mod, sol = vol._mod;
+      while (nextRight(vil) && nextLeft(vir)) {
+        vil = nextRight(vil);
+        vir = nextLeft(vir);
+        vol = nextLeft(vol);
+        vor = nextRight(vor);
+        vor._ancestor = v;
+        const shift = vil._prelim + sil - (vir._prelim + sir) + distance();
+        if (shift > 0) {
+          moveSubtree(ancestorOf(vil, v, defaultAncestor), v, shift);
+          sir += shift;
+          sor += shift;
         }
+        sil += vil._mod;
+        sir += vir._mod;
+        sol += vol._mod;
+        sor += vor._mod;
+      }
+      if (nextRight(vil) && !nextRight(vor)) {
+        vor._thread = nextRight(vil);
+        vor._mod += sil - sor;
+      }
+      if (nextLeft(vir) && !nextLeft(vol)) {
+        vol._thread = nextLeft(vir);
+        vol._mod += sir - sol;
+        defaultAncestor = v;
+      }
+      return defaultAncestor;
+    };
+    const firstWalk = (v, depth) => {
+      v._prelim = 0;
+      v._mod = 0;
+      v._shift = 0;
+      v._change = 0;
+      v._ancestor = v;
+      v._thread = null;
+      const children = depth >= this.maximumDepth ? [] : v.children || [];
+      if (children.length === 0) {
+        const w = v.getLeftSibling();
+        v._prelim = w ? w._prelim + distance() : 0;
       } else {
-        var children_count = node.getChildrenCount();
-        for (let i = 0;i < children_count; i++) {
-          let child = node.getAdjacents()[i];
-          firstWalk(child, level + 1);
+        let defaultAncestor = children[0];
+        for (const child of children) {
+          firstWalk(child, depth + 1);
+          defaultAncestor = apportion(child, defaultAncestor);
         }
-        var midPoint = getMidPoint(node);
-        if (leftSibling) {
-          node.prelim += leftSibling.prelim + this.siblingSpacing;
-          let meanNodeSize = getMeanNodeSize(node, leftSibling);
-          node.prelim += meanNodeSize;
-          node.modifier = node.prelim - midPoint;
-          console.log("Calling Apportion for = " + node.id + " - level = " + level);
-          apportion(node, level);
+        executeShifts(v);
+        const midpoint = (children[0]._prelim + children[children.length - 1]._prelim) / 2;
+        const w = v.getLeftSibling();
+        if (w) {
+          v._prelim = w._prelim + distance();
+          v._mod = v._prelim - midpoint;
         } else {
-          node.prelim = midPoint;
+          v._prelim = midpoint;
         }
       }
     };
-    const getMidPoint = (node) => {
-      var leftMostChild = node.getLeftMostChild();
-      var rightMostChild = node.getRightMostChild();
-      var midPoint = (leftMostChild.prelim + rightMostChild.prelim) / 2;
-      return midPoint;
-    };
-    const setNodeNeighbor = (node) => {
-      let isLeftMost = node.isLeftMost();
-      let isRightMost = node.isRightMost();
-      console.log("setNodeNeighbor NODE= " + node.id + " , level= " + node.level + ", isLeftMost(" + isLeftMost + ")" + ", isRightMost(" + isRightMost + ")");
-      if (isRightMost) {
-        this.lastNodeAtLevel[node.level] = node;
-      } else if (isLeftMost) {
-        node.neighbor = this.lastNodeAtLevel[node.level];
-        if (node.neighbor) {}
+    const secondWalk = (v, m, depth, bounds) => {
+      if (depth > this.maximumDepth)
+        return;
+      v.x = this.marginLeft + v._prelim + m;
+      v.y = this.marginTop + depth * this.levelSeparation;
+      if (this.stackedLeaves && v.isLeaf() && v.parent) {
+        v.x = v.parent.x + this.stackedIndentation;
+        v.y += v.getIndex() * this.levelSeparation;
       }
-    };
-    const getMeanNodeSize = (leftNode, rightNode) => {
-      var meanNodeSize = 0;
-      switch (this.rootOrientation) {
-        case "NORTH":
-        case "SOUTH":
-          if (leftNode) {
-            meanNodeSize = leftNode.width;
-          }
-          if (rightNode) {
-            meanNodeSize = rightNode.width;
-          }
-          break;
-        case "EAST":
-        case "WEST":
-          if (leftNode) {
-            meanNodeSize = leftNode.height / 2;
-          }
-          if (rightNode) {
-            meanNodeSize = rightNode.height / 2;
-          }
-          break;
-      }
-      return meanNodeSize;
-    };
-    const getLeftmost = (node, currentLevel, searchDepth) => {
-      if (currentLevel >= searchDepth) {
-        return node;
-      } else if (node.isLeaf()) {
-        return null;
-      } else {
-        var children_count = node.getChildrenCount();
-        for (var i = 0;i < children_count; i++) {
-          let child = node.children[i];
-          let leftmost = getLeftmost(child, currentLevel + 1, searchDepth);
-          if (leftmost) {
-            return leftmost;
-          }
-        }
-      }
-    };
-    const apportion = (node, level) => {
-      var firstChild = node.children[0];
-      var firstChildLeftNeighbor = firstChild.neighbor;
-      var compareDepth = 1;
-      var depthToStop = this.maximumDepth - level;
-      if (firstChild && firstChildLeftNeighbor && compareDepth < depthToStop) {
-        var rightModSum, leftModSum, rightAncestor, leftAncestor;
-        leftModSum = 0;
-        rightModSum = 0;
-        rightAncestor = firstChild;
-        leftAncestor = firstChildLeftNeighbor;
-        for (var l = 0;l < compareDepth; l += 1) {
-          rightAncestor = rightAncestor.parent;
-          leftAncestor = leftAncestor.parent;
-          rightModSum += rightAncestor.modifier;
-          leftModSum += leftAncestor.modifier;
-        }
-        var meanNodeSize = 10;
-        var totalGap = firstChildLeftNeighbor.prelim + leftModSum + this.subtreeSeparation + meanNodeSize - (firstChild.prelim + rightModSum);
-        if (totalGap > 0) {
-          var subtree, subtreeMoveAux;
-          var numberOfLeftSiblings = 0;
-          for (subtree = node;subtree && subtree !== leftAncestor; subtree = subtree.getLeftSibling()) {
-            numberOfLeftSiblings += 1;
-          }
-          if (subtree) {
-            var portion = totalGap / numberOfLeftSiblings;
-            subtreeMoveAux = node;
-            while (subtreeMoveAux !== leftAncestor) {
-              subtreeMoveAux.prelim += totalGap;
-              subtreeMoveAux.modifier += totalGap;
-              totalGap -= portion;
-              subtreeMoveAux = subtreeMoveAux.getLeftSibling();
-            }
-          } else {
-            return;
-          }
-        }
-        compareDepth++;
-        if (firstChild.getChildrenCount() === 0) {
-          firstChild = getLeftmost(node, 0, compareDepth);
-        } else {
-          firstChild = firstChild.getFirstChild();
-        }
-        if (firstChild) {
-          firstChildLeftNeighbor = firstChild.neighbor;
-        }
-      }
-    };
-    const secondWalk = (node, level, modSum) => {
-      if (level <= this.maximumDepth) {
-        node.x = this.marginLeft + node.prelim + modSum;
-        node.y = this.marginTop + level * this.levelSeparation;
-        console.log("\\secondWalk: Node(" + node.id + " / " + " / " + node.prelim + " / " + modSum);
-        console.log("\\secondWalk: " + node.x + "," + node.y);
-        if (this.stackedLeaves) {
-          if (node.isLeaf()) {
-            node.x = node.parent.x + this.stackedIndentation;
-            node.y += node.getIndex() * this.levelSeparation;
-          }
-        }
-        console.log(`secondWalk: ${node} (${node.x}, ${node.y})`);
-        var children_count = node.getChildrenCount();
-        for (var i = 0;i < children_count; i++) {
-          var child = node.children[i];
-          secondWalk(child, level + 1, modSum + node.modifier);
-        }
-      }
+      bounds.minX = Math.min(bounds.minX, v.x);
+      bounds.maxX = Math.max(bounds.maxX, v.x);
+      bounds.minY = Math.min(bounds.minY, v.y);
+      bounds.maxY = Math.max(bounds.maxY, v.y);
+      for (const child of v.children || [])
+        secondWalk(child, m + v._mod, depth + 1, bounds);
     };
     this.calculate_Positions = (root, center) => {
-      console.log("calculate_Positions", this, center);
-      console.log("root", root);
-      let starting_node = root;
-      firstWalk(starting_node, 0);
-      secondWalk(starting_node, 0, 0);
+      if (!root)
+        return;
+      const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      firstWalk(root, 0);
+      secondWalk(root, 0, 0, bounds);
+      this._bounds = bounds;
+      return this;
     };
     this.getTreeDimension = () => {
-      return { "TO DO": "" };
+      const b = this._bounds;
+      if (!b || b.minX === Infinity)
+        return { width: 0, height: 0 };
+      return {
+        width: b.maxX - b.minX + this.nodeWidth,
+        height: b.maxY - b.minY + (this.nodeHeight || this.levelSeparation)
+      };
     };
   }
 }
