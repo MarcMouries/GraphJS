@@ -32,8 +32,65 @@ export default class Graph {
     //var node = this.graph[nodeId];
     return this.nodeList.get(nodeId);
   }
+  /**
+   *  Remove a node and everything that references it: incident links, adjacency
+   *  entries (as source and as target), and parent/child pointers. Returns true
+   *  if a node was removed.
+   */
   removeNode(nodeId) {
+    const node = this.nodeList.get(nodeId);
+    if (!node) return false;
+
+    // Drop every link incident to this node.
+    this.linkList = this.linkList.filter((l) => l.source.id !== nodeId && l.target.id !== nodeId);
+    // Clean adjacency — as a source, and as a target of any other node.
+    delete this.adjacency[nodeId];
+    for (const src in this.adjacency) delete this.adjacency[src][nodeId];
+    // Sever parent/child references pointing at this node.
+    for (const other of this.nodeList.values()) {
+      if (other.children && other.children.length) {
+        other.children = other.children.filter((c) => c.id !== nodeId);
+      }
+      if (other.parent && other.parent.id === nodeId) other.parent = null;
+    }
+
+    delete this.graph[nodeId];
     this.nodeList.delete(nodeId);
+    if (this.root && this.root.id === nodeId) this.root = null;
+    this.changed = true;
+    return true;
+  }
+
+  /** Remove several nodes. Returns the number actually removed. */
+  removeNodes(nodeIds) {
+    let removed = 0;
+    for (const id of nodeIds || []) if (this.removeNode(id)) removed++;
+    return removed;
+  }
+
+  /**
+   *  Remove the directed link(s) source → target (mirrors `addLink`). Cleans the
+   *  link list, adjacency, and the source's child reference. Returns the number
+   *  of links removed.
+   */
+  removeLink(sourceId, targetId) {
+    const before = this.linkList.length;
+    this.linkList = this.linkList.filter((l) => !(l.source.id === sourceId && l.target.id === targetId));
+    if (this.adjacency[sourceId]) delete this.adjacency[sourceId][targetId];
+    const src = this.nodeList.get(sourceId);
+    if (src && src.children) src.children = src.children.filter((c) => c.id !== targetId);
+    const removed = before - this.linkList.length;
+    if (removed) this.changed = true;
+    return removed;
+  }
+
+  /** Remove several links, given `[sourceId, targetId]` pairs or `{source, target}` objects. */
+  removeLinks(pairs) {
+    let removed = 0;
+    for (const p of pairs || []) {
+      removed += Array.isArray(p) ? this.removeLink(p[0], p[1]) : this.removeLink(p.source, p.target);
+    }
+    return removed;
   }
 
   /**
@@ -103,6 +160,23 @@ export default class Graph {
       this.adjacency[link.source.id][link.target.id] = [];
     }
     this.adjacency[link.source.id][link.target.id].push(link);
+  }
+
+  /**
+   *  Bulk-add nodes from plain data objects (same shape as `loadJSON` nodes).
+   *  Returns the created Node instances.
+   */
+  addNodes(items) {
+    return (items || []).map((item) => this.addObject(item));
+  }
+
+  /**
+   *  Bulk-add links from `{ source, target, ...attributes }` objects (same shape
+   *  as `loadJSON` links). Returns the graph.
+   */
+  addLinks(items) {
+    for (const l of items || []) this.addLink(l.source, l.target, l);
+    return this;
   }
 
   /**

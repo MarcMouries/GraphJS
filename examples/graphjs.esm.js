@@ -323,7 +323,53 @@ class Graph {
     return this.nodeList.get(nodeId);
   }
   removeNode(nodeId) {
+    const node = this.nodeList.get(nodeId);
+    if (!node)
+      return false;
+    this.linkList = this.linkList.filter((l) => l.source.id !== nodeId && l.target.id !== nodeId);
+    delete this.adjacency[nodeId];
+    for (const src in this.adjacency)
+      delete this.adjacency[src][nodeId];
+    for (const other of this.nodeList.values()) {
+      if (other.children && other.children.length) {
+        other.children = other.children.filter((c) => c.id !== nodeId);
+      }
+      if (other.parent && other.parent.id === nodeId)
+        other.parent = null;
+    }
+    delete this.graph[nodeId];
     this.nodeList.delete(nodeId);
+    if (this.root && this.root.id === nodeId)
+      this.root = null;
+    this.changed = true;
+    return true;
+  }
+  removeNodes(nodeIds) {
+    let removed = 0;
+    for (const id of nodeIds || [])
+      if (this.removeNode(id))
+        removed++;
+    return removed;
+  }
+  removeLink(sourceId, targetId) {
+    const before = this.linkList.length;
+    this.linkList = this.linkList.filter((l) => !(l.source.id === sourceId && l.target.id === targetId));
+    if (this.adjacency[sourceId])
+      delete this.adjacency[sourceId][targetId];
+    const src = this.nodeList.get(sourceId);
+    if (src && src.children)
+      src.children = src.children.filter((c) => c.id !== targetId);
+    const removed = before - this.linkList.length;
+    if (removed)
+      this.changed = true;
+    return removed;
+  }
+  removeLinks(pairs) {
+    let removed = 0;
+    for (const p of pairs || []) {
+      removed += Array.isArray(p) ? this.removeLink(p[0], p[1]) : this.removeLink(p.source, p.target);
+    }
+    return removed;
   }
   addObject(object) {
     var node = new Node(object.id, object);
@@ -380,6 +426,14 @@ class Graph {
       this.adjacency[link.source.id][link.target.id] = [];
     }
     this.adjacency[link.source.id][link.target.id].push(link);
+  }
+  addNodes(items) {
+    return (items || []).map((item) => this.addObject(item));
+  }
+  addLinks(items) {
+    for (const l of items || [])
+      this.addLink(l.source, l.target, l);
+    return this;
   }
   loadJSON(json_input) {
     var json_object = typeof json_input === "string" ? JSON.parse(json_input) : json_input;
