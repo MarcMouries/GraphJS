@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphJS — Radial Layout</title>
+<meta name="description" content="Interactive radial layout. Click any node to re-center the rings around it.">
+<style>
+  :root{
+    --bg:#eef1f5; --panel:#f6f8fa; --card:#ffffff; --border:#d0d7de;
+    --ink:#1f2328; --muted:#57606a; --accent:#e8590c; --accent-soft:#ffe8d9; --ring:#2da44e;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  header{position:fixed;inset:0 0 auto 0;height:54px;z-index:5;display:flex;align-items:center;gap:14px;
+    padding:0 18px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border)}
+  header .brand{font-weight:800;font-size:15px;letter-spacing:-.01em}
+  header .tag{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--accent);
+    background:var(--accent-soft);padding:4px 8px;border-radius:5px;text-transform:uppercase}
+  header .spacer{flex:1}
+  header nav{display:flex;gap:8px;align-items:center}
+  header nav a{font-size:12px;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:6px;border:1px solid transparent}
+  header nav a:hover{color:var(--ink);border-color:var(--border);background:var(--card)}
+  header nav a[aria-current]{color:var(--accent);border-color:var(--border);background:var(--card);font-weight:600}
+  canvas{position:fixed;inset:54px 0 0 0;display:block;cursor:pointer}
+  .hint{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:4;font-family:var(--mono);
+    font-size:10.5px;letter-spacing:.06em;color:var(--muted);background:color-mix(in srgb,var(--card) 80%,transparent);
+    border:1px solid var(--border);padding:6px 14px;border-radius:20px;white-space:nowrap}
+  .hint b{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">GraphJS</span>
+  <span class="tag">Radial</span>
+  <span class="spacer"></span>
+  <nav>
+    <a href="force-directed.html">Force</a>
+    <a href="radial.html" aria-current="page">Radial</a>
+    <a href="org-chart.html">Org chart</a>
+    <a href="https://github.com/MarcMouries/GraphJS">GitHub ↗</a>
+  </nav>
+</header>
+
+<canvas id="c"></canvas>
+<div class="hint"><b>Click</b> any node to re-center the rings around it</div>
+
+<script type="module">
+import { Graph, RadialLayout } from "./graphjs.esm.js";
+
+const RM = matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// A general (non-tree) network — re-centering on different nodes yields
+// genuinely different ring structures.
+const data = {
+  nodes: [
+    { id: "s",  name: "Subject" }, { id: "wife", name: "Wife" }, { id: "bro", name: "Brother" },
+    { id: "kid", name: "Child" }, { id: "ric", name: "Associate" }, { id: "mia", name: "Contact" },
+    { id: "addr", name: "Address" }, { id: "car", name: "Vehicle" }, { id: "plate", name: "Plate" },
+    { id: "biz", name: "Company" }, { id: "acct", name: "Account" }, { id: "wh", name: "Warehouse" },
+    { id: "case", name: "Case File" }, { id: "codef", name: "Co-def." },
+  ],
+  edges: [
+    { source: "s", target: "wife" }, { source: "s", target: "bro" }, { source: "s", target: "ric" },
+    { source: "s", target: "addr" }, { source: "s", target: "car" }, { source: "s", target: "biz" },
+    { source: "wife", target: "kid" }, { source: "car", target: "plate" }, { source: "biz", target: "acct" },
+    { source: "ric", target: "mia" }, { source: "ric", target: "wh" }, { source: "ric", target: "codef" },
+    { source: "biz", target: "wh" }, { source: "s", target: "case" }, { source: "case", target: "codef" },
+  ],
+};
+
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, DPR = 1;
+const nameOf = (n) => (n.data && n.data.name) || n.id;
+
+const graph = new Graph();
+graph.loadJSON(data);
+const nodes = graph.getNodes();
+const links = graph.linkList || [];
+
+let centerId = "s";
+const layout = new RadialLayout(graph, { centerNode: centerId, ringSpacing: 118, center: { x: 0, y: 0 } });
+
+// depth from center (for ring colouring), via BFS.
+function depths(fromId) {
+  const d = new Map([[fromId, 0]]); const q = [fromId]; const nbr = new Map(nodes.map((n) => [n.id, []]));
+  for (const l of links) { nbr.get(l.source.id).push(l.target.id); nbr.get(l.target.id).push(l.source.id); }
+  while (q.length) { const u = q.shift(); for (const v of nbr.get(u)) if (!d.has(v)) { d.set(v, d.get(u) + 1); q.push(v); } }
+  return d;
+}
+let depth = depths(centerId);
+
+// Displayed positions tween toward layout targets.
+const disp = new Map(nodes.map((n) => [n.id, { x: 0, y: 0, init: false }]));
+
+function recenter(id) {
+  centerId = id;
+  layout.options.centerNode = id;      // _resolveCenterNode() reads options.centerNode
+  layout.center = { x: W / 2, y: H / 2 }; // run() places the subject at this.center
+  layout.run();
+  depth = depths(id);
+}
+
+function resize() {
+  W = innerWidth; H = innerHeight - 54; DPR = Math.min(devicePixelRatio || 1, 2);
+  c.width = W * DPR; c.height = H * DPR; c.style.width = W + "px"; c.style.height = H + "px";
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  recenter(centerId);
+  for (const n of nodes) { const p = disp.get(n.id); if (!p.init) { p.x = n.x; p.y = n.y; p.init = true; } }
+}
+addEventListener("resize", resize);
+
+const RING = ["#e8590c", "#2da44e", "#1f6feb", "#8957e5", "#57606a"];
+const rOf = (n) => (n.id === centerId ? 24 : 15);
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  // concentric guide rings
+  const cx = W / 2, cy = H / 2;
+  const maxD = Math.max(...depth.values());
+  ctx.strokeStyle = "#e0e5ea"; ctx.lineWidth = 1;
+  for (let i = 1; i <= maxD; i++) { ctx.beginPath(); ctx.arc(cx, cy, i * 118, 0, 7); ctx.stroke(); }
+
+  // links
+  ctx.lineCap = "round"; ctx.strokeStyle = "#c2ccd6"; ctx.lineWidth = 1.5;
+  for (const l of links) {
+    const a = disp.get(l.source.id), b = disp.get(l.target.id);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+
+  // nodes
+  for (const n of nodes) {
+    const p = disp.get(n.id); const r = rOf(n);
+    const col = n.id === centerId ? "#e8590c" : RING[Math.min((depth.get(n.id) || 1), RING.length - 1)];
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+    ctx.fillStyle = "#1f2328"; ctx.font = (n.id === centerId ? "700 " : "600 ") + "12px -apple-system, Segoe UI, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(nameOf(n), p.x, p.y + r + 4);
+  }
+}
+
+function frame() {
+  let moving = false;
+  for (const n of nodes) {
+    const p = disp.get(n.id); const k = RM ? 1 : 0.16;
+    p.x += (n.x - p.x) * k; p.y += (n.y - p.y) * k;
+    if (Math.abs(n.x - p.x) > 0.5 || Math.abs(n.y - p.y) > 0.5) moving = true;
+  }
+  draw();
+  if (!RM || moving) requestAnimationFrame(frame);
+}
+
+const pos = (e) => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+c.addEventListener("click", (e) => {
+  const p = pos(e);
+  for (const n of nodes) { const q = disp.get(n.id); const dx = p.x - q.x, dy = p.y - q.y;
+    if (dx * dx + dy * dy <= (rOf(n) + 4) ** 2) { if (n.id !== centerId) recenter(n.id); break; } }
+});
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

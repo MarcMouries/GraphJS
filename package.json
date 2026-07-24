@@ -45,6 +45,7 @@
 		"dev": "bun build src/index.js --outfile dist/esm/index.js --format=esm --watch",
 		"test": "bun test",
 		"examples": "bun run examples/force-directed.js > examples/img/force-directed.svg && bun run examples/radial.js > examples/img/radial.svg && bun run examples/org-chart.js > examples/img/org-chart.svg",
+		"examples:lib": "bun build src/index.js --outfile examples/graphjs.esm.js --format=esm",
 		"prepublishOnly": "bun run build"
 	}
 }

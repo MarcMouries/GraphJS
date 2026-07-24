@@ -25,8 +25,9 @@ graph.loadJSON(data);
 new RadialLayout(graph, { centerNode: "S", ringSpacing: 130, center: { x: 0, y: 0 } }).run();
 
 const svg = renderGraphSVG(graph, {
+	fit: { width: 460, height: 360 },
 	// Highlight the subject: larger and a different colour.
-	nodeRadius: (n) => (n.id === "S" ? 26 : 16),
-	nodeFill: (n) => (n.id === "S" ? "#f78166" : "#3fb950"),
+	nodeRadius: (n) => (n.id === "S" ? 24 : 15),
+	nodeFill: (n) => (n.id === "S" ? "#e8590c" : "#2da44e"),
 });
 process.stdout.write(svg + "\n");

@@ -34,29 +34,47 @@ layout.start();
   </thead>
   <tbody>
     <tr>
-      <td><img src="examples/img/org-chart.svg" width="300" alt="Org chart / tree layout"></td>
-      <td><img src="examples/img/force-directed.svg" width="300" alt="Force-directed layout"></td>
-      <td><img src="examples/img/radial.svg" width="300" alt="Radial layout"></td>
+      <td><a href="https://marcmouries.github.io/GraphJS/examples/org-chart.html"><img src="examples/img/org-chart.svg" width="300" alt="Org chart / tree layout"></a></td>
+      <td><a href="https://marcmouries.github.io/GraphJS/examples/force-directed.html"><img src="examples/img/force-directed.svg" width="300" alt="Force-directed layout"></a></td>
+      <td><a href="https://marcmouries.github.io/GraphJS/examples/radial.html"><img src="examples/img/radial.svg" width="300" alt="Radial layout"></a></td>
+    </tr>
+    <tr align="center">
+      <td>▶ <a href="https://marcmouries.github.io/GraphJS/examples/org-chart.html">Play with it</a></td>
+      <td>▶ <a href="https://marcmouries.github.io/GraphJS/examples/force-directed.html">Play with it</a></td>
+      <td>▶ <a href="https://marcmouries.github.io/GraphJS/examples/radial.html">Play with it</a></td>
     </tr>
   </tbody>
 </table>
 
 ## Examples
 
-The images above are produced by the scripts in [`examples/`](examples/). Each builds a graph,
-runs a layout, and renders an SVG (see [`examples/render.js`](examples/render.js) for the tiny
-headless SVG renderer):
+**Interactive demos** (click a thumbnail above, or open them directly):
 
-| Example | Layout |
-|---------|--------|
+| Demo | Try it | Play with |
+|------|--------|-----------|
+| Org chart | [org-chart.html](https://marcmouries.github.io/GraphJS/examples/org-chart.html) | click a card to collapse · drag to pan · scroll to zoom |
+| Force-directed | [force-directed.html](https://marcmouries.github.io/GraphJS/examples/force-directed.html) | drag any node and watch the simulation settle |
+| Radial | [radial.html](https://marcmouries.github.io/GraphJS/examples/radial.html) | click any node to re-center the rings around it |
+| Tree (Walker's) | [tree-layout.html](https://marcmouries.github.io/GraphJS/examples/tree-layout.html) | hover to trace lineage · click a node to collapse |
+
+Each demo is a single self-contained HTML page that imports the library bundle
+([`examples/graphjs.esm.js`](examples/graphjs.esm.js)) — no build step, no server; open the file and it runs.
+
+**Headless SVG scripts** — the thumbnails above are produced by the scripts in [`examples/`](examples/).
+Each builds a graph, runs a layout, and renders an SVG (see [`examples/render.js`](examples/render.js)
+for the tiny headless renderer):
+
+| Script | Layout |
+|--------|--------|
 | [`examples/org-chart.js`](examples/org-chart.js) | `TreeLayout` (Walker's algorithm) |
 | [`examples/force-directed.js`](examples/force-directed.js) | `ForceDirected` |
 | [`examples/radial.js`](examples/radial.js) | `RadialLayout` |
 
-Regenerate all of them with:
+Regenerate them with:
 
 ```bash
 bun run examples        # writes examples/img/*.svg
+bun run examples:lib    # rebuilds examples/graphjs.esm.js (the demo bundle)
 ```
 
 ## Development

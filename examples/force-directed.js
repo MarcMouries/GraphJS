@@ -31,5 +31,9 @@ const layout = new ForceDirected(graph, {
 	gravity: 0.06,
 	collisionRadius: 34, // keep node cards from overlapping
 });
-layout.on("end", () => process.stdout.write(renderGraphSVG(graph, { radius: 15, nodeFill: "#1f6feb" }) + "\n"));
+layout.on("end", () =>
+	process.stdout.write(
+		renderGraphSVG(graph, { fit: { width: 460, height: 360 }, radius: 15, nodeFill: "#1f6feb" }) + "\n",
+	),
+);
 layout.start(); // headless: runs to convergence, then fires "end"
