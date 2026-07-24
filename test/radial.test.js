@@ -82,6 +82,27 @@ describe("RadialLayout", () => {
 		expect(typeof g.getNode("c").x).toBe("number");
 	});
 
+	test("re-centres on any node (undirected): a leaf/sink still lays the graph out", () => {
+		// Directed chain root -> a -> b. Centre on "b" (only incoming edges).
+		const g = new Graph();
+		g.loadJSON({
+			nodes: [{ id: "root" }, { id: "a" }, { id: "b" }],
+			links: [
+				{ source: "root", target: "a" },
+				{ source: "a", target: "b" },
+			],
+		});
+		const center = { x: 0, y: 0 };
+		const ringSpacing = 100;
+		new RadialLayout(g, { centerNode: "b", ringSpacing, center }).run();
+		// b at centre; a one hop out; root two hops out — none stacked on centre.
+		expect(radius(g.getNode("b"), center)).toBeLessThan(1e-6);
+		expect(Math.abs(radius(g.getNode("a"), center) - ringSpacing)).toBeLessThan(1e-6);
+		expect(Math.abs(radius(g.getNode("root"), center) - 2 * ringSpacing)).toBeLessThan(1e-6);
+		// No node other than the centre sits on top of the centre.
+		for (const id of ["a", "root"]) expect(radius(g.getNode(id), center)).toBeGreaterThan(1);
+	});
+
 	test("accepts a centerNode passed as a Node instance", () => {
 		const g = starGraph(3);
 		const root = g.getNode("root");

@@ -66,6 +66,30 @@ export default class RadialLayout extends AbstractGraphLayout {
 		const { ringSpacing, startAngle } = this.options;
 		const visited = new Set();
 
+		// Undirected adjacency, so the layout works from ANY center node — not
+		// only a source that happens to reach the rest via directed edges.
+		// Rings are graph *distance* (hops) from the center, which is inherently
+		// undirected. Built from the link list (both directions), with a fallback
+		// to each node's getAdjacents() for graphs that model edges via children.
+		const neighborsOf = new Map();
+		const addNeighbor = (a, b) => {
+			if (!a || !b) return;
+			if (!neighborsOf.has(a.id)) neighborsOf.set(a.id, []);
+			const arr = neighborsOf.get(a.id);
+			if (!arr.includes(b)) arr.push(b);
+		};
+		for (const l of this.graph.linkList || []) {
+			addNeighbor(l.source, l.target);
+			addNeighbor(l.target, l.source);
+		}
+		for (const n of this.graph.getNodes()) {
+			const kids = typeof n.getAdjacents === "function" ? n.getAdjacents() : [];
+			for (const c of kids) {
+				addNeighbor(n, c);
+				addNeighbor(c, n);
+			}
+		}
+
 		start.x = this.center.x;
 		start.y = this.center.y;
 		start.depth = 0;
@@ -76,7 +100,7 @@ export default class RadialLayout extends AbstractGraphLayout {
 		// Recursively place a node's not-yet-visited neighbours within the
 		// angular range [angleStart, angleEnd).
 		const place = (node, depth, angleStart, angleEnd) => {
-			const children = node.getAdjacents().filter((child) => !visited.has(child.id));
+			const children = (neighborsOf.get(node.id) || []).filter((child) => !visited.has(child.id));
 			const count = children.length;
 			if (count === 0) return;
 
