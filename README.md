@@ -52,6 +52,7 @@ layout.start();
 
 | Demo | Try it | Play with |
 |------|--------|-----------|
+| GraphChart (SVG renderer) | [graph-chart.html](https://marcmouries.github.io/GraphJS/examples/graph-chart.html) | drag nodes · toggle custom node/link renderers — the chart draws the SVG |
 | Org chart | [org-chart.html](https://marcmouries.github.io/GraphJS/examples/org-chart.html) | click a card to collapse · drag to pan · scroll to zoom |
 | Force-directed | [force-directed.html](https://marcmouries.github.io/GraphJS/examples/force-directed.html) | drag any node and watch the simulation settle |
 | Radial | [radial.html](https://marcmouries.github.io/GraphJS/examples/radial.html) | click any node to re-center the rings around it |

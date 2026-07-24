@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphJS — GraphChart (SVG renderer)</title>
+<meta name="description" content="The reusable SVG GraphChart renderer bound to a ForceDirected layout — custom node/link renderers, drag, bounded.">
+<style>
+  :root{
+    --bg:#eef1f5; --panel:#f6f8fa; --card:#ffffff; --border:#d0d7de;
+    --ink:#1f2328; --muted:#57606a; --accent:#1f6feb; --accent-soft:#ddeafe;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  header{position:fixed;inset:0 0 auto 0;height:54px;z-index:5;display:flex;align-items:center;gap:14px;
+    padding:0 18px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border)}
+  header .brand{font-weight:800;font-size:15px;letter-spacing:-.01em}
+  header .tag{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--accent);
+    background:var(--accent-soft);padding:4px 8px;border-radius:5px;text-transform:uppercase}
+  header .spacer{flex:1}
+  header nav{display:flex;gap:8px;align-items:center}
+  header nav a{font-size:12px;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:6px;border:1px solid transparent}
+  header nav a:hover{color:var(--ink);border-color:var(--border);background:var(--card)}
+  header nav a[aria-current]{color:var(--accent);border-color:var(--border);background:var(--card);font-weight:600}
+  #stage{position:fixed;inset:54px 0 0 0}
+  #stage svg{display:block;cursor:grab}
+  #stage svg.dragging{cursor:grabbing}
+  /* GraphChart emits .gjs-node / .gjs-links; style them from here */
+  .gjs-node text{font-family:var(--sans);font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px}
+  .gjs-node{cursor:grab}
+  .dock{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:5;display:flex;gap:8px;
+    padding:8px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(10px);
+    border:1px solid var(--border);border-radius:12px;box-shadow:0 6px 24px rgba(31,35,40,.10)}
+  .dock button{font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer;
+    background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 14px}
+  .dock button:hover{border-color:var(--accent);color:var(--accent)}
+  .hint{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:4;font-family:var(--mono);
+    font-size:10.5px;letter-spacing:.06em;color:var(--muted);background:color-mix(in srgb,var(--card) 80%,transparent);
+    border:1px solid var(--border);padding:5px 12px;border-radius:20px;white-space:nowrap}
+  .hint b{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">GraphJS</span>
+  <span class="tag">GraphChart · SVG</span>
+  <span class="spacer"></span>
+  <nav>
+    <a href="graph-chart.html" aria-current="page">Chart</a>
+    <a href="force-directed.html">Force</a>
+    <a href="radial.html">Radial</a>
+    <a href="org-chart.html">Org chart</a>
+    <a href="https://github.com/MarcMouries/GraphJS">GitHub ↗</a>
+  </nav>
+</header>
+
+<div id="stage"></div>
+<div class="hint"><b>Drag</b> a node · toggle the node/link renderers below — the chart draws the SVG for you</div>
+<div class="dock">
+  <button id="toggle">Custom renderers: on</button>
+  <button id="reheat">Reheat</button>
+</div>
+
+<script type="module">
+import { Graph, ForceDirected, GraphChart } from "./graphjs.esm.js";
+
+// Two loosely-connected friend clusters; `group` drives node colour.
+const GROUPS = { core: "#1f6feb", ops: "#e8590c", ext: "#2da44e" };
+const data = {
+  nodes: [
+    { id: "ana", name: "Ana", group: "core" }, { id: "ben", name: "Ben", group: "core" },
+    { id: "cara", name: "Cara", group: "core" }, { id: "dan", name: "Dan", group: "ops" },
+    { id: "eve", name: "Eve", group: "ops" }, { id: "finn", name: "Finn", group: "ops" },
+    { id: "gina", name: "Gina", group: "ext" }, { id: "hugo", name: "Hugo", group: "ext" },
+    { id: "ivy", name: "Ivy", group: "ext" }, { id: "jon", name: "Jon", group: "ext" },
+    { id: "kim", name: "Kim", group: "ops" }, { id: "leo", name: "Leo", group: "core" },
+  ],
+  edges: [
+    { source: "ana", target: "ben" }, { source: "ana", target: "cara" }, { source: "ben", target: "cara" },
+    { source: "cara", target: "dan", type: "bridge" }, { source: "dan", target: "eve" }, { source: "eve", target: "finn" },
+    { source: "dan", target: "finn" }, { source: "finn", target: "gina", type: "bridge" }, { source: "gina", target: "hugo" },
+    { source: "hugo", target: "ivy" }, { source: "ivy", target: "jon" }, { source: "jon", target: "kim" },
+    { source: "kim", target: "gina" }, { source: "leo", target: "jon", type: "bridge" }, { source: "leo", target: "ana" },
+    { source: "eve", target: "kim" },
+  ],
+};
+
+const stage = document.getElementById("stage");
+const graph = new Graph();
+graph.loadJSON(data);
+
+const layout = new ForceDirected(graph, {
+  center: { x: 0, y: 0 }, linkDistance: 120, repulsion: 6500, gravity: 0.06, collisionRadius: 30,
+});
+
+const chart = new GraphChart(stage, { nodeRadius: 15 });
+
+// Custom renderers — a coloured node with a bold label, and links dimmed except
+// the cross-cluster "bridge" edges.
+const customNode = (node, g) =>
+  `<circle r="16" fill="${GROUPS[node.data.group] || "#1f6feb"}" stroke="#fff" stroke-width="2.5"/>` +
+  `<text text-anchor="middle" dy="30" font-size="12" fill="#1f2328">${node.data.name}</text>`;
+const customLink = (link, el) => {
+  const bridge = link.type === "bridge";
+  el.setAttribute("stroke", bridge ? "#1f6feb" : "#c2ccd6");
+  el.setAttribute("stroke-width", bridge ? 2.4 : 1.4);
+};
+
+let custom = true;
+function applyRenderers() {
+  chart.setNodeRenderer(custom ? customNode : null);
+  chart.setLinkRenderer(custom ? customLink : null);
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight - 54;
+  chart.setSize(w, h);
+  layout.center = { x: w / 2, y: h / 2 };
+  layout.options.bounds = { minX: 24, minY: 24, maxX: w - 24, maxY: h - 40 };
+}
+addEventListener("resize", resize);
+
+resize();
+applyRenderers();
+chart.render(graph, layout); // subscribes to ticks; the chart redraws itself
+layout.start();
+
+// ---- drag (pin the node under the cursor to the mouse) --------------------
+const svg = stage.querySelector("svg");
+const pt = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function nodeAt(x, y) {
+  for (const n of graph.getNodes()) { const dx = x - n.x, dy = y - n.y; if (dx * dx + dy * dy <= 20 * 20) return n; }
+  return null;
+}
+let dragging = null;
+svg.addEventListener("mousedown", (e) => {
+  const p = pt(e); const n = nodeAt(p.x, p.y);
+  if (n) { dragging = n; svg.classList.add("dragging"); layout.pinNode(n.id, p.x, p.y); layout.restart(0.5); }
+});
+addEventListener("mousemove", (e) => {
+  if (!dragging) return;
+  const p = pt(e); layout.pinNode(dragging.id, p.x, p.y); layout.restart(0.35);
+});
+addEventListener("mouseup", () => {
+  if (dragging) { layout.unpinNode(dragging.id); dragging = null; svg.classList.remove("dragging"); layout.restart(0.2); }
+});
+
+// ---- controls -------------------------------------------------------------
+const toggleBtn = document.getElementById("toggle");
+toggleBtn.onclick = () => {
+  custom = !custom;
+  toggleBtn.textContent = "Custom renderers: " + (custom ? "on" : "off");
+  applyRenderers(); // setNodeRenderer/​setLinkRenderer rebuild live
+};
+document.getElementById("reheat").onclick = () => layout.restart(1);
+</script>
+</body>
+</html>
