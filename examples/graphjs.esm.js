@@ -1461,6 +1461,7 @@ class GraphChart {
     this.labelColor = options.labelColor || "#1f2328";
     this.nodeFill = options.nodeFill || "#1f6feb";
     this.nodeRenderer = options.nodeRenderer || null;
+    this.nodeTemplate = options.nodeTemplate || null;
     this.linkRenderer = options.linkRenderer || null;
     this.graph = null;
     this.layout = null;
@@ -1496,6 +1497,14 @@ class GraphChart {
   }
   setNodeRenderer(fn) {
     this.nodeRenderer = fn;
+    if (this.graph) {
+      this._build();
+      this._position();
+    }
+    return this;
+  }
+  setNodeTemplate(fn) {
+    this.nodeTemplate = fn;
     if (this.graph) {
       this._build();
       this._position();
@@ -1547,12 +1556,90 @@ class GraphChart {
       const g = this._el("g");
       g.setAttribute("class", "gjs-node");
       g.setAttribute("data-id", node.id);
-      const out = this.nodeRenderer ? this.nodeRenderer(node, g) : this._defaultNode(node, g);
-      if (typeof out === "string")
-        g.innerHTML = out;
+      if (this.nodeRenderer) {
+        const out = this.nodeRenderer(node, g);
+        if (typeof out === "string")
+          g.innerHTML = out;
+      } else if (this.nodeTemplate) {
+        this._buildTemplateNode(node, g, this.nodeTemplate(node) || {});
+      } else {
+        this._defaultNode(node, g);
+      }
       this.nodeLayer.appendChild(g);
       this._nodeEls.set(node.id, g);
     }
+  }
+  _buildTemplateNode(node, g, spec) {
+    if (spec.cssClass)
+      g.setAttribute("class", "gjs-node " + spec.cssClass);
+    const wantShape = spec.shape != null || spec.shape === undefined && spec.html == null;
+    if (wantShape) {
+      const shape = this._shapeElement(spec);
+      if (shape)
+        g.appendChild(shape);
+    }
+    if (spec.html != null) {
+      const w = spec.htmlWidth ?? spec.width ?? 120;
+      const h = spec.htmlHeight ?? spec.height ?? 40;
+      const fo = this._el("foreignObject");
+      fo.setAttribute("x", -w / 2);
+      fo.setAttribute("y", -h / 2);
+      fo.setAttribute("width", w);
+      fo.setAttribute("height", h);
+      const div = this.doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      div.setAttribute("class", "gjs-card");
+      div.innerHTML = spec.html;
+      fo.appendChild(div);
+      g.appendChild(fo);
+    } else {
+      const label = spec.label != null ? spec.label : node.data && node.data.name || node.id;
+      if (label !== false && label !== "") {
+        const t = this._el("text");
+        t.setAttribute("text-anchor", "middle");
+        const half = spec.shape === "circle" || spec.shape === undefined ? spec.radius ?? this.nodeRadius : (spec.height ?? this.nodeRadius * 2) / 2;
+        t.setAttribute("dy", spec.labelDy ?? half + 14);
+        t.setAttribute("font-size", "11");
+        t.setAttribute("fill", spec.labelColor ?? this.labelColor);
+        t.textContent = String(label);
+        g.appendChild(t);
+      }
+    }
+  }
+  _shapeElement(spec) {
+    const fill = spec.fill ?? this.nodeFill;
+    const stroke = spec.stroke ?? "#ffffff";
+    const strokeWidth = spec.strokeWidth ?? 2;
+    const w = spec.width ?? (spec.radius ? spec.radius * 2 : this.nodeRadius * 2);
+    const h = spec.height ?? w;
+    let el;
+    switch (spec.shape) {
+      case "rect":
+        el = this._el("rect");
+        el.setAttribute("x", -w / 2);
+        el.setAttribute("y", -h / 2);
+        el.setAttribute("width", w);
+        el.setAttribute("height", h);
+        if (spec.cornerRadius)
+          el.setAttribute("rx", spec.cornerRadius);
+        break;
+      case "hexagon":
+        el = this._el("polygon");
+        el.setAttribute("points", `${-w / 4},${-h / 2} ${w / 4},${-h / 2} ${w / 2},0 ${w / 4},${h / 2} ${-w / 4},${h / 2} ${-w / 2},0`);
+        break;
+      case "diamond":
+        el = this._el("polygon");
+        el.setAttribute("points", `0,${-h / 2} ${w / 2},0 0,${h / 2} ${-w / 2},0`);
+        break;
+      case "circle":
+      default:
+        el = this._el("circle");
+        el.setAttribute("r", spec.radius ?? w / 2);
+        break;
+    }
+    el.setAttribute("fill", fill);
+    el.setAttribute("stroke", stroke);
+    el.setAttribute("stroke-width", strokeWidth);
+    return el;
   }
   _defaultNode(node, g) {
     const c = this._el("circle");

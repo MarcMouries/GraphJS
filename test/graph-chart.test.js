@@ -100,6 +100,52 @@ describe("GraphChart — SVG rendering", () => {
 		expect(linkStyled).toBe(1);
 	});
 
+	test("setNodeTemplate builds a rect shape from a spec (no default circle)", () => {
+		chart.setNodeTemplate((node) => ({
+			shape: "rect", width: 160, height: 48, cornerRadius: 8,
+			fill: "#131920", stroke: "#58a6ff", cssClass: `type-${node.data.group || "x"}`,
+		})).render(graph);
+		const svg = container.children[0];
+		expect(svg.querySelectorAll("circle")).toHaveLength(0);
+		const rects = svg.querySelectorAll("rect");
+		expect(rects).toHaveLength(2);
+		expect(rects[0].getAttribute("width")).toBe("160");
+		expect(rects[0].getAttribute("rx")).toBe("8");
+		expect(rects[0].getAttribute("x")).toBe("-80"); // centred on the origin
+		expect(chart.nodeElement("a").getAttribute("class")).toContain("type-");
+	});
+
+	test("hexagon template emits a 6-point polygon", () => {
+		chart.setNodeTemplate(() => ({ shape: "hexagon", width: 40, height: 40 })).render(graph);
+		const poly = container.children[0].querySelectorAll("polygon")[0];
+		expect(poly.getAttribute("points").trim().split(/\s+/)).toHaveLength(6);
+	});
+
+	test("html template renders a foreignObject card", () => {
+		chart.setNodeTemplate((node) => ({
+			html: `<div class="card">${node.data.name}</div>`, htmlWidth: 140, htmlHeight: 52,
+		})).render(graph);
+		const svg = container.children[0];
+		const fo = svg.querySelectorAll("foreignObject");
+		expect(fo).toHaveLength(2);
+		expect(fo[0].getAttribute("width")).toBe("140");
+		const div = fo[0].children[0];
+		expect(div.getAttribute("class")).toBe("gjs-card");
+		expect(div.innerHTML).toContain("Ana");
+		// html-only spec → no shape drawn
+		expect(svg.querySelectorAll("circle")).toHaveLength(0);
+	});
+
+	test("imperative renderer takes precedence over a template", () => {
+		chart
+			.setNodeTemplate(() => ({ shape: "rect", width: 100, height: 40 }))
+			.setNodeRenderer((node, g) => `<circle r="9"/>`)
+			.render(graph);
+		const svg = container.children[0];
+		expect(svg.querySelectorAll("rect")).toHaveLength(0); // template ignored
+		expect(chart.nodeElement("a").innerHTML).toContain("circle");
+	});
+
 	test("render is safe with no document (headless import) — no throw", () => {
 		const headless = new GraphChart(null, { document: null });
 		expect(() => headless.render(graph)).not.toThrow();
