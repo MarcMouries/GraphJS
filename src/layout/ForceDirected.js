@@ -31,6 +31,7 @@ const DEFAULTS = {
 	collisionRadius: null, // number | (node) => number; null disables collision
 	collisionStrength: 0.8, // how hard overlapping nodes are pushed apart (0..1)
 	theta: 0.9, // Barnes-Hut accuracy: larger = faster/approximate, 0 = exact O(n²)
+	bounds: null, // { minX, minY, maxX, maxY } — clamp node positions into this box
 };
 
 export default class ForceDirected extends AbstractGraphLayout {
@@ -52,6 +53,7 @@ export default class ForceDirected extends AbstractGraphLayout {
 			collisionRadius: o.collisionRadius ?? DEFAULTS.collisionRadius,
 			collisionStrength: o.collisionStrength ?? DEFAULTS.collisionStrength,
 			theta: o.theta ?? DEFAULTS.theta,
+			bounds: o.bounds ?? DEFAULTS.bounds,
 		};
 		this.center = this.options.center;
 
@@ -439,6 +441,18 @@ export default class ForceDirected extends AbstractGraphLayout {
 					this._syncPos(a);
 					this._syncPos(b);
 				}
+			}
+		}
+
+		// Bounding-box constraint: keep every node within the configured box.
+		const bounds = this.options.bounds;
+		if (bounds) {
+			for (const node of nodes) {
+				if (node.x < bounds.minX) { node.x = bounds.minX; if (node.vx < 0) node.vx = 0; }
+				else if (node.x > bounds.maxX) { node.x = bounds.maxX; if (node.vx > 0) node.vx = 0; }
+				if (node.y < bounds.minY) { node.y = bounds.minY; if (node.vy < 0) node.vy = 0; }
+				else if (node.y > bounds.maxY) { node.y = bounds.maxY; if (node.vy > 0) node.vy = 0; }
+				this._syncPos(node);
 			}
 		}
 	}

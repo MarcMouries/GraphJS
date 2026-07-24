@@ -108,6 +108,8 @@ function resize() {
   c.width = W * DPR; c.height = H * DPR; c.style.width = W + "px"; c.style.height = H + "px";
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   layout.center = { x: W / 2, y: H / 2 };
+  // keep the graph within the visible canvas (leave room for the node radius + label)
+  layout.options.bounds = { minX: R, minY: R, maxX: W - R, maxY: H - R - 16 };
 }
 addEventListener("resize", resize);
 

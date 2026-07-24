@@ -226,6 +226,49 @@ describe("ForceDirected — Barnes-Hut repulsion", () => {
 	});
 });
 
+describe("ForceDirected — bounding box", () => {
+	test("keeps every node inside the configured bounds", () => {
+		const g = new Graph();
+		for (let i = 0; i < 20; i++) g.addNode(new Node("n" + i));
+		const bounds = { minX: 0, minY: 0, maxX: 400, maxY: 300 };
+		// strong repulsion + no gravity would blow the graph apart without bounds
+		const layout = new ForceDirected(g, { repulsion: 20000, gravity: 0, center: { x: 200, y: 150 }, bounds });
+		layout.start();
+		for (const n of g.getNodes()) {
+			expect(n.x).toBeGreaterThanOrEqual(bounds.minX);
+			expect(n.x).toBeLessThanOrEqual(bounds.maxX);
+			expect(n.y).toBeGreaterThanOrEqual(bounds.minY);
+			expect(n.y).toBeLessThanOrEqual(bounds.maxY);
+		}
+	});
+
+	test("a dragged (pinned) node past the wall is clamped to the box", () => {
+		const g = new Graph();
+		g.addNode(new Node("a"));
+		g.addNode(new Node("b"));
+		g.addLink("a", "b");
+		const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+		const layout = new ForceDirected(g, { bounds, center: { x: 50, y: 50 } });
+		layout.pinNode("a", 999, -999); // dragged way outside
+		layout.tick();
+		const a = g.getNode("a");
+		expect(a.x).toBe(100); // clamped to maxX
+		expect(a.y).toBe(0); //   clamped to minY
+	});
+
+	test("no bounds → positions are unconstrained (default)", () => {
+		const g = new Graph();
+		g.addNode(new Node("a"));
+		g.addNode(new Node("b"));
+		const layout = new ForceDirected(g, { repulsion: 50000, gravity: 0, center: { x: 0, y: 0 } });
+		const [a, b] = g.getNodes();
+		a.x = 0; a.y = 0; b.x = 1; b.y = 0;
+		layout.start();
+		// strong repulsion, no box → they fly well past any small bound
+		expect(Math.abs(a.x) + Math.abs(b.x)).toBeGreaterThan(100);
+	});
+});
+
 describe("ForceDirected — options", () => {
 	test("honours the legacy GRAVITY / REPULSION aliases", () => {
 		const g = new Graph();

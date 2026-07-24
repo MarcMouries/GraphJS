@@ -732,7 +732,8 @@ var DEFAULTS = {
   center: null,
   collisionRadius: null,
   collisionStrength: 0.8,
-  theta: 0.9
+  theta: 0.9,
+  bounds: null
 };
 
 class ForceDirected extends AbstractGraphLayout {
@@ -751,7 +752,8 @@ class ForceDirected extends AbstractGraphLayout {
       center: o.center ?? DEFAULTS.center ?? { x: 0, y: 0 },
       collisionRadius: o.collisionRadius ?? DEFAULTS.collisionRadius,
       collisionStrength: o.collisionStrength ?? DEFAULTS.collisionStrength,
-      theta: o.theta ?? DEFAULTS.theta
+      theta: o.theta ?? DEFAULTS.theta,
+      bounds: o.bounds ?? DEFAULTS.bounds
     };
     this.center = this.options.center;
     this.alpha = 1;
@@ -1093,6 +1095,30 @@ class ForceDirected extends AbstractGraphLayout {
           this._syncPos(a);
           this._syncPos(b);
         }
+      }
+    }
+    const bounds = this.options.bounds;
+    if (bounds) {
+      for (const node of nodes) {
+        if (node.x < bounds.minX) {
+          node.x = bounds.minX;
+          if (node.vx < 0)
+            node.vx = 0;
+        } else if (node.x > bounds.maxX) {
+          node.x = bounds.maxX;
+          if (node.vx > 0)
+            node.vx = 0;
+        }
+        if (node.y < bounds.minY) {
+          node.y = bounds.minY;
+          if (node.vy < 0)
+            node.vy = 0;
+        } else if (node.y > bounds.maxY) {
+          node.y = bounds.maxY;
+          if (node.vy > 0)
+            node.vy = 0;
+        }
+        this._syncPos(node);
       }
     }
   }
