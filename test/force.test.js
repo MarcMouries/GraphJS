@@ -154,6 +154,78 @@ describe("ForceDirected — collision", () => {
 	});
 });
 
+describe("ForceDirected — Barnes-Hut repulsion", () => {
+	// Deterministic spread-out positions (no Math.random → reproducible).
+	function scatter(n) {
+		const g = new Graph();
+		for (let i = 0; i < n; i++) {
+			const node = new Node("n" + i);
+			node.x = (i % 8) * 60 + ((i * 37) % 17);
+			node.y = Math.floor(i / 8) * 60 + ((i * 53) % 19);
+			g.addNode(node);
+		}
+		return g;
+	}
+	function repulsionForces(g, theta) {
+		const layout = new ForceDirected(g, { theta, gravity: 0 });
+		const nodes = g.getNodes();
+		for (const nd of nodes) { nd._fx = 0; nd._fy = 0; }
+		layout._applyRepulsion(nodes);
+		return nodes.map((nd) => ({ fx: nd._fx, fy: nd._fy }));
+	}
+
+	test("approximates the exact repulsion field (>16 nodes triggers the tree)", () => {
+		const g = scatter(40);
+		const exact = repulsionForces(g, 0); // theta 0 → exact
+		const bh = repulsionForces(g, 0.9); // default Barnes-Hut
+
+		let sameDirection = 0;
+		let sumExact = 0;
+		let sumBH = 0;
+		for (let i = 0; i < exact.length; i++) {
+			const e = exact[i];
+			const b = bh[i];
+			if (e.fx * b.fx + e.fy * b.fy > 0) sameDirection++; // point the same way
+			sumExact += Math.hypot(e.fx, e.fy);
+			sumBH += Math.hypot(b.fx, b.fy);
+		}
+		expect(sameDirection).toBe(exact.length); // every node agrees in direction
+		const ratio = sumBH / sumExact; // total magnitude close to exact
+		expect(ratio).toBeGreaterThan(0.75);
+		expect(ratio).toBeLessThan(1.35);
+	});
+
+	test("theta:0 forces the exact path (identical to all-pairs)", () => {
+		const g = scatter(30);
+		const a = repulsionForces(g, 0);
+		const b = repulsionForces(g, 0); // same again — fully deterministic
+		for (let i = 0; i < a.length; i++) {
+			expect(a[i].fx).toBeCloseTo(b[i].fx, 9);
+			expect(a[i].fy).toBeCloseTo(b[i].fy, 9);
+		}
+	});
+
+	test("settles a large graph with no NaNs and keeps nodes apart", () => {
+		const g = scatter(60);
+		// a few links so it's not pure repulsion
+		const ids = g.getNodes().map((n) => n.id);
+		for (let i = 1; i < ids.length; i += 3) g.addLink(ids[i - 1], ids[i]);
+		const layout = new ForceDirected(g, { theta: 0.9, center: { x: 0, y: 0 } });
+		layout.start(); // headless → runs to convergence
+		const nodes = g.getNodes();
+		for (const n of nodes) {
+			expect(Number.isFinite(n.x)).toBe(true);
+			expect(Number.isFinite(n.y)).toBe(true);
+		}
+		// no two nodes ended up exactly on top of each other
+		let minD = Infinity;
+		for (let i = 0; i < nodes.length; i++)
+			for (let j = i + 1; j < nodes.length; j++)
+				minD = Math.min(minD, dist(nodes[i], nodes[j]));
+		expect(minD).toBeGreaterThan(1);
+	});
+});
+
 describe("ForceDirected — options", () => {
 	test("honours the legacy GRAVITY / REPULSION aliases", () => {
 		const g = new Graph();

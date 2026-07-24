@@ -30,6 +30,7 @@ const DEFAULTS = {
 	center: null, // { x, y }; defaults to the origin
 	collisionRadius: null, // number | (node) => number; null disables collision
 	collisionStrength: 0.8, // how hard overlapping nodes are pushed apart (0..1)
+	theta: 0.9, // Barnes-Hut accuracy: larger = faster/approximate, 0 = exact O(n²)
 };
 
 export default class ForceDirected extends AbstractGraphLayout {
@@ -50,6 +51,7 @@ export default class ForceDirected extends AbstractGraphLayout {
 			center: o.center ?? DEFAULTS.center ?? { x: 0, y: 0 },
 			collisionRadius: o.collisionRadius ?? DEFAULTS.collisionRadius,
 			collisionStrength: o.collisionStrength ?? DEFAULTS.collisionStrength,
+			theta: o.theta ?? DEFAULTS.theta,
 		};
 		this.center = this.options.center;
 
@@ -217,20 +219,19 @@ export default class ForceDirected extends AbstractGraphLayout {
 	}
 
 	// -----------------------------------------------------------------
-	//  Physics — one integration step.
-	//  `cool` scales displacement by the current alpha so the system settles.
+	//  Repulsion
 	// -----------------------------------------------------------------
-	_step(cool) {
-		const nodes = this.graph.getNodes();
-		const links = this.graph.linkList || [];
-		const { repulsion, linkStrength, gravity, damping } = this.options;
+	_applyRepulsion(nodes) {
+		if (this.options.repulsion === 0 || nodes.length < 2) return;
+		// Exact for small graphs (tree overhead isn't worth it, and it keeps the
+		// result deterministic) or when the caller opts out with theta <= 0.
+		if (this.options.theta <= 0 || nodes.length <= 16) this._repulsionExact(nodes);
+		else this._repulsionBarnesHut(nodes);
+	}
 
-		for (const node of nodes) {
-			node._fx = 0;
-			node._fy = 0;
-		}
-
-		// Repulsion between every pair of nodes (O(n^2), inverse-square).
+	// Exact all-pairs inverse-square repulsion — O(n²).
+	_repulsionExact(nodes) {
+		const repulsion = this.options.repulsion;
 		for (let i = 0; i < nodes.length; i++) {
 			for (let j = i + 1; j < nodes.length; j++) {
 				const a = nodes[i];
@@ -239,21 +240,126 @@ export default class ForceDirected extends AbstractGraphLayout {
 				let dy = b.y - a.y;
 				let d2 = dx * dx + dy * dy;
 				if (d2 === 0) {
-					// Deterministic nudge so coincident nodes separate.
-					dx = (i - j) || 1;
+					dx = (i - j) || 1; // deterministic nudge for coincident nodes
 					dy = 1;
 					d2 = dx * dx + dy * dy;
 				}
 				const dist = Math.sqrt(d2);
 				const force = repulsion / d2;
-				const ux = dx / dist;
-				const uy = dy / dist;
-				a._fx -= ux * force;
-				a._fy -= uy * force;
-				b._fx += ux * force;
-				b._fy += uy * force;
+				a._fx -= (dx / dist) * force;
+				a._fy -= (dy / dist) * force;
+				b._fx += (dx / dist) * force;
+				b._fy += (dy / dist) * force;
 			}
 		}
+	}
+
+	// Barnes-Hut approximate repulsion — O(n log n). Build a quadtree, then for
+	// each node treat any cell whose size/distance ratio is below `theta` as a
+	// single body at its centre of mass.
+	_repulsionBarnesHut(nodes) {
+		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		for (const n of nodes) {
+			if (n.x < minX) minX = n.x;
+			if (n.y < minY) minY = n.y;
+			if (n.x > maxX) maxX = n.x;
+			if (n.y > maxY) maxY = n.y;
+		}
+		const size = Math.max(maxX - minX, maxY - minY) || 1;
+		const root = { x: minX, y: minY, size, mass: 0, cx: 0, cy: 0, body: null, children: null };
+		for (const n of nodes) this._bhInsert(root, n, 0);
+
+		const theta2 = this.options.theta * this.options.theta;
+		const repulsion = this.options.repulsion;
+		for (const n of nodes) this._bhForce(n, root, theta2, repulsion);
+	}
+
+	_bhInsert(cell, node, depth) {
+		// Running centre of mass for the cell.
+		const m = cell.mass;
+		cell.cx = (cell.cx * m + node.x) / (m + 1);
+		cell.cy = (cell.cy * m + node.y) / (m + 1);
+		cell.mass = m + 1;
+
+		if (cell.mass === 1) {
+			cell.body = node; // first body: cell is a leaf
+			return;
+		}
+		// Stop subdividing coincident/near-coincident points (avoid infinite depth);
+		// such a cell keeps accumulating mass and is treated as a super-body.
+		if (cell.size < 1e-3 || depth > 48) {
+			cell.body = null;
+			return;
+		}
+		if (!cell.children) {
+			cell.children = [null, null, null, null];
+			if (cell.body) {
+				this._bhPlace(cell, cell.body, depth); // push the existing body down
+				cell.body = null;
+			}
+		}
+		this._bhPlace(cell, node, depth);
+	}
+
+	_bhPlace(cell, node, depth) {
+		const half = cell.size / 2;
+		const right = node.x >= cell.x + half ? 1 : 0;
+		const bottom = node.y >= cell.y + half ? 1 : 0;
+		const q = bottom * 2 + right;
+		let child = cell.children[q];
+		if (!child) {
+			child = { x: cell.x + right * half, y: cell.y + bottom * half, size: half, mass: 0, cx: 0, cy: 0, body: null, children: null };
+			cell.children[q] = child;
+		}
+		this._bhInsert(child, node, depth + 1);
+	}
+
+	_bhForce(node, cell, theta2, repulsion) {
+		if (cell.mass === 0) return;
+		let dx = cell.cx - node.x;
+		let dy = cell.cy - node.y;
+		let d2 = dx * dx + dy * dy;
+
+		if (!cell.children) {
+			// Leaf (single body, or a coincident super-body).
+			if (cell.body === node && cell.mass === 1) return; // skip self
+			if (d2 === 0) { dx = 1; dy = 1; d2 = 2; } // deterministic nudge
+			const dist = Math.sqrt(d2);
+			const force = (repulsion * cell.mass) / d2;
+			node._fx -= (dx / dist) * force;
+			node._fy -= (dy / dist) * force;
+			return;
+		}
+		// Internal cell far enough away → approximate as one body at its COM.
+		if (cell.size * cell.size < theta2 * d2) {
+			if (d2 === 0) return;
+			const dist = Math.sqrt(d2);
+			const force = (repulsion * cell.mass) / d2;
+			node._fx -= (dx / dist) * force;
+			node._fy -= (dy / dist) * force;
+			return;
+		}
+		// Too close to approximate → recurse into the occupied quadrants.
+		for (const child of cell.children) if (child) this._bhForce(node, child, theta2, repulsion);
+	}
+
+	// -----------------------------------------------------------------
+	//  Physics — one integration step.
+	//  `cool` scales displacement by the current alpha so the system settles.
+	// -----------------------------------------------------------------
+	_step(cool) {
+		const nodes = this.graph.getNodes();
+		const links = this.graph.linkList || [];
+		const { linkStrength, gravity, damping } = this.options;
+
+		for (const node of nodes) {
+			node._fx = 0;
+			node._fy = 0;
+		}
+
+		// Node-node repulsion (inverse-square). Barnes-Hut O(n log n) for larger
+		// graphs, exact O(n²) for small ones / when theta <= 0.
+		this._applyRepulsion(nodes);
 
 		// Link springs pull endpoints toward the rest length.
 		for (const link of links) {

@@ -731,7 +731,8 @@ var DEFAULTS = {
   alphaMin: 0.001,
   center: null,
   collisionRadius: null,
-  collisionStrength: 0.8
+  collisionStrength: 0.8,
+  theta: 0.9
 };
 
 class ForceDirected extends AbstractGraphLayout {
@@ -749,7 +750,8 @@ class ForceDirected extends AbstractGraphLayout {
       alphaMin: o.alphaMin ?? DEFAULTS.alphaMin,
       center: o.center ?? DEFAULTS.center ?? { x: 0, y: 0 },
       collisionRadius: o.collisionRadius ?? DEFAULTS.collisionRadius,
-      collisionStrength: o.collisionStrength ?? DEFAULTS.collisionStrength
+      collisionStrength: o.collisionStrength ?? DEFAULTS.collisionStrength,
+      theta: o.theta ?? DEFAULTS.theta
     };
     this.center = this.options.center;
     this.alpha = 1;
@@ -891,14 +893,16 @@ class ForceDirected extends AbstractGraphLayout {
   run() {
     return this.start();
   }
-  _step(cool) {
-    const nodes = this.graph.getNodes();
-    const links = this.graph.linkList || [];
-    const { repulsion, linkStrength, gravity, damping } = this.options;
-    for (const node of nodes) {
-      node._fx = 0;
-      node._fy = 0;
-    }
+  _applyRepulsion(nodes) {
+    if (this.options.repulsion === 0 || nodes.length < 2)
+      return;
+    if (this.options.theta <= 0 || nodes.length <= 16)
+      this._repulsionExact(nodes);
+    else
+      this._repulsionBarnesHut(nodes);
+  }
+  _repulsionExact(nodes) {
+    const repulsion = this.options.repulsion;
     for (let i = 0;i < nodes.length; i++) {
       for (let j = i + 1;j < nodes.length; j++) {
         const a = nodes[i];
@@ -913,14 +917,110 @@ class ForceDirected extends AbstractGraphLayout {
         }
         const dist = Math.sqrt(d2);
         const force = repulsion / d2;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        a._fx -= ux * force;
-        a._fy -= uy * force;
-        b._fx += ux * force;
-        b._fy += uy * force;
+        a._fx -= dx / dist * force;
+        a._fy -= dy / dist * force;
+        b._fx += dx / dist * force;
+        b._fy += dy / dist * force;
       }
     }
+  }
+  _repulsionBarnesHut(nodes) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      if (n.x < minX)
+        minX = n.x;
+      if (n.y < minY)
+        minY = n.y;
+      if (n.x > maxX)
+        maxX = n.x;
+      if (n.y > maxY)
+        maxY = n.y;
+    }
+    const size = Math.max(maxX - minX, maxY - minY) || 1;
+    const root = { x: minX, y: minY, size, mass: 0, cx: 0, cy: 0, body: null, children: null };
+    for (const n of nodes)
+      this._bhInsert(root, n, 0);
+    const theta2 = this.options.theta * this.options.theta;
+    const repulsion = this.options.repulsion;
+    for (const n of nodes)
+      this._bhForce(n, root, theta2, repulsion);
+  }
+  _bhInsert(cell, node, depth) {
+    const m = cell.mass;
+    cell.cx = (cell.cx * m + node.x) / (m + 1);
+    cell.cy = (cell.cy * m + node.y) / (m + 1);
+    cell.mass = m + 1;
+    if (cell.mass === 1) {
+      cell.body = node;
+      return;
+    }
+    if (cell.size < 0.001 || depth > 48) {
+      cell.body = null;
+      return;
+    }
+    if (!cell.children) {
+      cell.children = [null, null, null, null];
+      if (cell.body) {
+        this._bhPlace(cell, cell.body, depth);
+        cell.body = null;
+      }
+    }
+    this._bhPlace(cell, node, depth);
+  }
+  _bhPlace(cell, node, depth) {
+    const half = cell.size / 2;
+    const right = node.x >= cell.x + half ? 1 : 0;
+    const bottom = node.y >= cell.y + half ? 1 : 0;
+    const q = bottom * 2 + right;
+    let child = cell.children[q];
+    if (!child) {
+      child = { x: cell.x + right * half, y: cell.y + bottom * half, size: half, mass: 0, cx: 0, cy: 0, body: null, children: null };
+      cell.children[q] = child;
+    }
+    this._bhInsert(child, node, depth + 1);
+  }
+  _bhForce(node, cell, theta2, repulsion) {
+    if (cell.mass === 0)
+      return;
+    let dx = cell.cx - node.x;
+    let dy = cell.cy - node.y;
+    let d2 = dx * dx + dy * dy;
+    if (!cell.children) {
+      if (cell.body === node && cell.mass === 1)
+        return;
+      if (d2 === 0) {
+        dx = 1;
+        dy = 1;
+        d2 = 2;
+      }
+      const dist = Math.sqrt(d2);
+      const force = repulsion * cell.mass / d2;
+      node._fx -= dx / dist * force;
+      node._fy -= dy / dist * force;
+      return;
+    }
+    if (cell.size * cell.size < theta2 * d2) {
+      if (d2 === 0)
+        return;
+      const dist = Math.sqrt(d2);
+      const force = repulsion * cell.mass / d2;
+      node._fx -= dx / dist * force;
+      node._fy -= dy / dist * force;
+      return;
+    }
+    for (const child of cell.children)
+      if (child)
+        this._bhForce(node, child, theta2, repulsion);
+  }
+  _step(cool) {
+    const nodes = this.graph.getNodes();
+    const links = this.graph.linkList || [];
+    const { linkStrength, gravity, damping } = this.options;
+    for (const node of nodes) {
+      node._fx = 0;
+      node._fy = 0;
+    }
+    this._applyRepulsion(nodes);
     for (const link of links) {
       const s = link.source;
       const t = link.target;
