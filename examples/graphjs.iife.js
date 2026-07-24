@@ -1072,7 +1072,8 @@
     centerNode: null,
     ringSpacing: 150,
     startAngle: 0,
-    center: null
+    center: null,
+    ringOf: null
   };
 
   class RadialLayout extends AbstractGraphLayout {
@@ -1111,24 +1112,24 @@
       const { ringSpacing, startAngle } = this.options;
       const visited = new Set;
       const neighborsOf = new Map;
-      const addNeighbor = (a, b) => {
+      const addNeighbor = (a, b, link) => {
         if (!a || !b)
           return;
         if (!neighborsOf.has(a.id))
           neighborsOf.set(a.id, []);
         const arr = neighborsOf.get(a.id);
-        if (!arr.includes(b))
-          arr.push(b);
+        if (!arr.some((e) => e.node === b))
+          arr.push({ node: b, link });
       };
       for (const l of this.graph.linkList || []) {
-        addNeighbor(l.source, l.target);
-        addNeighbor(l.target, l.source);
+        addNeighbor(l.source, l.target, l);
+        addNeighbor(l.target, l.source, l);
       }
       for (const n of this.graph.getNodes()) {
         const kids = typeof n.getAdjacents === "function" ? n.getAdjacents() : [];
         for (const c of kids) {
-          addNeighbor(n, c);
-          addNeighbor(c, n);
+          addNeighbor(n, c, null);
+          addNeighbor(c, n, null);
         }
       }
       start.x = this.center.x;
@@ -1137,21 +1138,30 @@
       start.angle = 0;
       this._syncPos(start);
       visited.add(start.id);
+      const ringOf = this.options.ringOf;
       const place = (node, depth, angleStart, angleEnd) => {
-        const children = (neighborsOf.get(node.id) || []).filter((child) => !visited.has(child.id));
-        const count = children.length;
+        const entries = (neighborsOf.get(node.id) || []).filter((e) => !visited.has(e.node.id));
+        const count = entries.length;
         if (count === 0)
           return;
         const slice = (angleEnd - angleStart) / count;
-        const radius = depth * ringSpacing;
-        children.forEach((child, i) => {
+        entries.forEach((entry, i) => {
+          const child = entry.node;
           visited.add(child.id);
           const childStart = angleStart + slice * i;
           const childEnd = childStart + slice;
           const angle = (childStart + childEnd) / 2;
+          let ring = depth;
+          if (typeof ringOf === "function") {
+            const r = ringOf(child, { depth, parent: node, link: entry.link });
+            if (typeof r === "number" && isFinite(r) && r > 0)
+              ring = r;
+          }
+          const radius = ring * ringSpacing;
           child.x = this.center.x + radius * Math.cos(angle);
           child.y = this.center.y + radius * Math.sin(angle);
           child.depth = depth;
+          child.ring = ring;
           child.angle = angle;
           child.angleRange = slice;
           this._syncPos(child);

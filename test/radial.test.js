@@ -103,6 +103,37 @@ describe("RadialLayout", () => {
 		for (const id of ["a", "root"]) expect(radius(g.getNode(id), center)).toBeGreaterThan(1);
 	});
 
+	test("ringOf hook overrides the ring (radius) per node, e.g. by link type", () => {
+		const g = new Graph();
+		g.loadJSON({
+			nodes: [{ id: "s" }, { id: "kin" }, { id: "assoc" }],
+			links: [
+				{ source: "s", target: "kin", type: "family" },
+				{ source: "s", target: "assoc", type: "associate" },
+			],
+		});
+		const center = { x: 0, y: 0 };
+		const ringSpacing = 100;
+		// family → ring 1, associate → ring 3 (further out), regardless of hops.
+		const rings = { family: 1, associate: 3 };
+		new RadialLayout(g, {
+			centerNode: "s",
+			ringSpacing,
+			center,
+			ringOf: (node, { link }) => (link ? rings[link.type] : undefined),
+		}).run();
+		expect(Math.abs(radius(g.getNode("kin"), center) - 1 * ringSpacing)).toBeLessThan(1e-6);
+		expect(Math.abs(radius(g.getNode("assoc"), center) - 3 * ringSpacing)).toBeLessThan(1e-6);
+		expect(g.getNode("assoc").ring).toBe(3);
+	});
+
+	test("falls back to BFS depth when ringOf returns a non-number", () => {
+		const g = starGraph(3);
+		const center = { x: 0, y: 0 };
+		new RadialLayout(g, { centerNode: "root", ringSpacing: 100, center, ringOf: () => undefined }).run();
+		expect(Math.abs(radius(g.getNode("c0"), center) - 100)).toBeLessThan(1e-6);
+	});
+
 	test("accepts a centerNode passed as a Node instance", () => {
 		const g = starGraph(3);
 		const root = g.getNode("root");
