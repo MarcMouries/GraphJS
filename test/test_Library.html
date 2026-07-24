@@ -1,14 +1,16 @@
 <html>
 
 <head>
-    <script src="../dist/umd/graphjs.min.js"></script>
+    <script src="../examples/graphjs.iife.js"></script>
 </head>
 
 <body>
     <script>
         let elemDiv = document.createElement("div")
 
-        var welcomeMsg = graphjs.hello("Marc");
+        // Smoke test: confirm the global bundle loaded and exposes the API.
+        var welcomeMsg = "GraphJS v" + graphjs.version + " loaded — " +
+            Object.keys(graphjs).length + " exports (Graph, ForceDirected, RadialLayout, TreeLayout…)";
 
         elemDiv.append( welcomeMsg );
 

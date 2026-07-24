@@ -1,12 +1,13 @@
 <html>
   <head>
-	<script src="../dist/umd/graphjs.min.js"></script>
+	<script src="../examples/graphjs.iife.js"></script>
   </head>
   <body>
     <div class="chart-container"></div>;
   </body>
   <script>
-    const tree = new graphjs.Tree();
+    // `tree` is built from the flat node array below (Tree's constructor calls
+    // buildTree immediately, so it needs the data — there is no no-arg form).
 
 /*
 Walker Tree
@@ -72,7 +73,7 @@ Walker Tree
 
     const orgChart = new graphjs.OrgChart(chartElement);
     console.log("orgChart", orgChart);
-    orgChart.setData(jsonData_Org);
+    orgChart.setData(jsonData_Org.nodes); // setData expects the flat node array
 
 /*
     // //        Graph Visit Breadth First
@@ -84,7 +85,7 @@ Level 1: Node (E),Node (F),Node (N)
 Level 2: Node (A),Node (D),Node (G),Node (M)
 
 */
-    tree.loadFromJSON(JSON.stringify(jsonData_Walker));
+    const tree = new graphjs.Tree(jsonData_Walker.nodes);
     console.log("tree", tree);
 
     console.log("Traverse tree DF");
