@@ -181,6 +181,117 @@ export default class Graph {
     return degree / (total - 1);
   }
 
+  /**
+   *  Shortest path between two nodes (undirected). Returns an array of node ids
+   *  from `sourceId` to `targetId` inclusive, or `null` if there is no path (or
+   *  either id is unknown). By default minimises hop count (BFS); pass
+   *  `{ weighted: true }` to minimise the summed link `weight` (default 1 per
+   *  link) with Dijkstra.
+   * @returns {string[] | null}
+   */
+  getShortestPath(sourceId, targetId, options = {}) {
+    if (!this.getNode(sourceId) || !this.getNode(targetId)) return null;
+    if (sourceId === targetId) return [sourceId];
+
+    // Undirected adjacency with a per-edge weight.
+    const adj = new Map();
+    const add = (a, b, w) => {
+      if (!adj.has(a)) adj.set(a, []);
+      adj.get(a).push({ to: b, w });
+    };
+    for (const l of this.linkList) {
+      const w = typeof l.weight === "number" ? l.weight : 1;
+      add(l.source.id, l.target.id, w);
+      add(l.target.id, l.source.id, w);
+    }
+
+    const prev = new Map();
+    if (options.weighted) {
+      // Dijkstra (linear scan for the min — fine for typical graph sizes).
+      const dist = new Map([[sourceId, 0]]);
+      const done = new Set();
+      while (true) {
+        let u = null;
+        let best = Infinity;
+        for (const [id, d] of dist) if (!done.has(id) && d < best) { best = d; u = id; }
+        if (u == null || u === targetId) break;
+        done.add(u);
+        for (const { to, w } of adj.get(u) || []) {
+          if (done.has(to)) continue;
+          const nd = best + w;
+          if (nd < (dist.has(to) ? dist.get(to) : Infinity)) { dist.set(to, nd); prev.set(to, u); }
+        }
+      }
+      if (!prev.has(targetId)) return null;
+    } else {
+      // BFS (fewest hops).
+      const queue = [sourceId];
+      const visited = new Set([sourceId]);
+      let found = false;
+      while (queue.length) {
+        const u = queue.shift();
+        if (u === targetId) { found = true; break; }
+        for (const { to } of adj.get(u) || []) {
+          if (!visited.has(to)) { visited.add(to); prev.set(to, u); queue.push(to); }
+        }
+      }
+      if (!found) return null;
+    }
+
+    // Reconstruct source → target.
+    const path = [targetId];
+    let cur = targetId;
+    while (cur !== sourceId) {
+      cur = prev.get(cur);
+      if (cur == null) return null;
+      path.push(cur);
+    }
+    return path.reverse();
+  }
+
+  /**
+   *  Nodes matching a predicate `(node) => boolean`.
+   * @returns {Node[]}
+   */
+  filterNodes(predicate) {
+    return this.getNodes().filter((node) => predicate(node));
+  }
+
+  /**
+   *  Find nodes by a query:
+   *   - function → used directly as a predicate `(node) => boolean`
+   *   - RegExp   → tested against the node id and its (scalar) data values
+   *   - string   → case-insensitive substring match on the id and data values
+   *  `options.fields` restricts string/RegExp matching to those data keys;
+   *  `options.limit` caps the number of results.
+   * @returns {Node[]}
+   */
+  search(query, options = {}) {
+    let match;
+    if (typeof query === "function") {
+      match = query;
+    } else {
+      const valuesOf = (node) => {
+        const data = node.data || {};
+        const keys = options.fields || Object.keys(data);
+        const parts = [String(node.id)];
+        for (const k of keys) {
+          const v = data[k];
+          if (v != null && typeof v !== "object") parts.push(String(v));
+        }
+        return parts;
+      };
+      if (query instanceof RegExp) {
+        match = (node) => valuesOf(node).some((v) => query.test(v));
+      } else {
+        const q = String(query).toLowerCase();
+        match = (node) => valuesOf(node).some((v) => v.toLowerCase().includes(q));
+      }
+    }
+    const out = this.filterNodes(match);
+    return typeof options.limit === "number" ? out.slice(0, options.limit) : out;
+  }
+
   toString() {
     //return this.nodeList.map(printNode);
     return Array.from(this.nodeList.values()).map(printNode);
