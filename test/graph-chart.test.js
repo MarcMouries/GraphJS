@@ -194,3 +194,82 @@ describe("GraphChart — SVG rendering", () => {
 		expect(() => layout.tick()).not.toThrow();
 	});
 });
+
+describe("GraphChart — interactivity", () => {
+	let container, graph, chart;
+	const screenOf = (c, n) => ({ x: n.x * c._scale + c._tx, y: n.y * c._scale + c._ty });
+	beforeEach(() => {
+		container = makeElement("div");
+		graph = twoNode();
+		chart = new GraphChart(container, { document: fakeDoc, width: 400, height: 300 });
+	});
+
+	test("screenToWorld inverts the viewport transform", () => {
+		chart.setZoom(2, 100, 60); // zoom about a point
+		const w = chart.screenToWorld(180, 140);
+		const back = { x: w.x * chart._scale + chart._tx, y: w.y * chart._scale + chart._ty };
+		expect(back.x).toBeCloseTo(180, 6);
+		expect(back.y).toBeCloseTo(140, 6);
+	});
+
+	test("setZoom keeps the anchor screen point fixed", () => {
+		const before = chart.screenToWorld(120, 90);
+		chart.setZoom(3, 120, 90);
+		const after = chart.screenToWorld(120, 90);
+		expect(after.x).toBeCloseTo(before.x, 6);
+		expect(after.y).toBeCloseTo(before.y, 6);
+		expect(chart._scale).toBe(3);
+	});
+
+	test("setZoom is clamped to [minZoom, maxZoom]", () => {
+		chart.setZoom(999);
+		expect(chart._scale).toBe(chart.maxZoom);
+		chart.setZoom(0.0001);
+		expect(chart._scale).toBe(chart.minZoom);
+	});
+
+	test("fitToView brings every node inside the viewport", () => {
+		graph.getNode("a").x = -50; graph.getNode("a").y = -50;
+		graph.getNode("b").x = 250; graph.getNode("b").y = 350;
+		chart.render(graph);
+		chart.fitToView(20);
+		for (const n of graph.getNodes()) {
+			const s = screenOf(chart, n);
+			expect(s.x).toBeGreaterThanOrEqual(0);
+			expect(s.x).toBeLessThanOrEqual(400);
+			expect(s.y).toBeGreaterThanOrEqual(0);
+			expect(s.y).toBeLessThanOrEqual(300);
+		}
+		// the scene actually carries the transform
+		expect(chart.scene.getAttribute("transform")).toContain("scale(");
+	});
+
+	test("centerOnNode puts the node at the viewport centre", () => {
+		graph.getNode("a").x = 33; graph.getNode("a").y = 77;
+		chart.render(graph);
+		chart.centerOnNode("a", 1);
+		const s = screenOf(chart, graph.getNode("a"));
+		expect(s.x).toBeCloseTo(200, 6); // width/2
+		expect(s.y).toBeCloseTo(150, 6); // height/2
+	});
+
+	test("hitTestNode finds the node under a screen point (and null when far)", () => {
+		graph.getNode("a").x = 50; graph.getNode("a").y = 50;
+		graph.getNode("b").x = 300; graph.getNode("b").y = 200;
+		chart.render(graph);
+		expect(chart.hitTestNode(50, 50).id).toBe("a"); // identity transform
+		expect(chart.hitTestNode(5, 5)).toBeNull();
+	});
+
+	test("setHighlight lits a node + neighbours, dims the rest, and clears", () => {
+		const g = new Graph();
+		g.loadJSON({ nodes: [{ id: "a" }, { id: "b" }, { id: "c" }], edges: [{ source: "a", target: "b" }] });
+		chart.render(g);
+		chart.setHighlight("a");
+		expect(chart.nodeElement("a").getAttribute("opacity")).toBe("1"); // hovered
+		expect(chart.nodeElement("b").getAttribute("opacity")).toBe("1"); // neighbour
+		expect(chart.nodeElement("c").getAttribute("opacity")).toBe("0.25"); // unrelated → dim
+		chart.setHighlight(null);
+		expect(chart.nodeElement("c").getAttribute("opacity")).toBe("1"); // restored
+	});
+});

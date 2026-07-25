@@ -52,6 +52,11 @@
     font-size:10.5px;letter-spacing:.06em;color:var(--muted);background:color-mix(in srgb,var(--card) 80%,transparent);
     border:1px solid var(--border);padding:5px 12px;border-radius:20px;white-space:nowrap}
   .hint b{color:var(--accent)}
+  /* built-in tooltip (GraphChart appends .gjs-tooltip to the container) */
+  #stage{position:relative}
+  .gjs-tooltip{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 10px;
+    font-size:12px;color:var(--ink);box-shadow:0 4px 16px rgba(31,35,40,.14);z-index:6;white-space:nowrap}
+  .gjs-tooltip b{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -69,9 +74,10 @@
 </header>
 
 <div id="stage"></div>
-<div class="hint"><b>Drag</b> a node · toggle the node/link renderers below — the chart draws the SVG for you</div>
+<div class="hint"><b>Drag</b> nodes · <b>scroll</b> to zoom · <b>hover</b> to highlight — all built into GraphChart</div>
 <div class="dock">
   <button id="toggle">View: Template cards</button>
+  <button id="fit">Fit</button>
   <button id="reheat">Reheat</button>
 </div>
 
@@ -150,32 +156,15 @@ addEventListener("resize", resize);
 
 resize();
 applyRenderers();
+// Drag, wheel-zoom, pan, and hover-highlight are built into GraphChart — add a tooltip too.
+chart.setTooltipRenderer((node) => `<b>${node.data.name}</b> · ${node.data.group}`);
 chart.render(graph, layout); // subscribes to ticks; the chart redraws itself
 layout.start();
-
-// ---- drag (pin the node under the cursor to the mouse) --------------------
-const svg = stage.querySelector("svg");
-const pt = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-function nodeAt(x, y) {
-  for (const n of graph.getNodes()) { const dx = x - n.x, dy = y - n.y; if (dx * dx + dy * dy <= 20 * 20) return n; }
-  return null;
-}
-let dragging = null;
-svg.addEventListener("mousedown", (e) => {
-  const p = pt(e); const n = nodeAt(p.x, p.y);
-  if (n) { dragging = n; svg.classList.add("dragging"); layout.pinNode(n.id, p.x, p.y); layout.restart(0.5); }
-});
-addEventListener("mousemove", (e) => {
-  if (!dragging) return;
-  const p = pt(e); layout.pinNode(dragging.id, p.x, p.y); layout.restart(0.35);
-});
-addEventListener("mouseup", () => {
-  if (dragging) { layout.unpinNode(dragging.id); dragging = null; svg.classList.remove("dragging"); layout.restart(0.2); }
-});
 
 // ---- controls -------------------------------------------------------------
 // cycle Template cards → Custom circles → Default (all live via set*Renderer)
 toggleBtn.onclick = () => { mode = (mode + 1) % MODES.length; applyRenderers(); };
+document.getElementById("fit").onclick = () => chart.fitToView(60);
 document.getElementById("reheat").onclick = () => layout.restart(1);
 </script>
 </body>
