@@ -1,6 +1,6 @@
 {
 	"name": "graphjs",
-	"version": "0.0.7",
+	"version": "0.0.8",
 	"description": "GraphJS — a small graph data-structure, layout and rendering engine",
 	"author": {
 		"name": "Marc Mouries"

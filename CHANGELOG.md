@@ -4,6 +4,32 @@ All notable changes to **GraphJS** are documented here. This project adheres to
 [Keep a Changelog](https://keepachangelog.com/) and
 [Semantic Versioning](https://semver.org/).
 
+## [0.0.8] — 2026-07-25
+
+Completes the renderer (Phase 2): built-in interactivity and a Canvas backend for
+scale. No breaking changes.
+
+### Added
+
+- **`GraphChart` interactivity** (on by default):
+  - wheel-zoom (about the cursor, clamped to `minZoom`/`maxZoom`) and drag-to-pan;
+  - drag a node → pins it to the layout, release → unpins;
+  - **hover-highlight** — emphasise a node + its neighbours + incident links, dim the rest;
+  - `fitToView(padding)`, `centerOnNode(id, scale)`, `setZoom`, `panBy`,
+    `screenToWorld`, `hitTestNode`, `setHighlight`;
+  - `setTooltipRenderer((node) => html)` — a positioned tooltip.
+- **`CanvasChart` — a Canvas backend** for large graphs (scales to thousands of
+  nodes where per-element SVG bogs down). Same binding, interaction, links
+  (curves/arrows/labels), templates (`rect`/`circle`/`hexagon`/`diamond`), and a
+  canvas `setNodeRenderer((node, ctx) => …)`. *SVG-only features — a `setNodeRenderer`
+  returning an SVG string, and `foreignObject` HTML cards — don't apply to Canvas.*
+- **`createChart(container, { renderer })`** — `'svg'` (default) / `'canvas'` /
+  `'auto'` (Canvas past `threshold` nodes, else SVG; pass `graph` or `nodeCount`).
+
+### Notes
+
+- **99 tests** pass via `bun test` (adds interactivity + Canvas suites).
+
 ## [0.0.7] — 2026-07-24
 
 A **reusable renderer**, graph mutation, and a viewport constraint. No breaking
@@ -110,6 +136,7 @@ Initial published release.
   `dashArray`/`opacity`/`weight`/`data`), an `edges` alias in `loadJSON`, and
   `getNeighbors` / `getCentrality`.
 
+[0.0.8]: https://github.com/MarcMouries/GraphJS/releases/tag/v0.0.8
 [0.0.7]: https://github.com/MarcMouries/GraphJS/releases/tag/v0.0.7
 [0.0.6]: https://github.com/MarcMouries/GraphJS/releases/tag/v0.0.6
 [0.0.5]: https://www.npmjs.com/package/graphjs/v/0.0.5
